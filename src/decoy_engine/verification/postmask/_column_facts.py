@@ -493,7 +493,7 @@ def column_facts(
                 _add_identity(
                     tallies[c],
                     compare_without_sentinels(
-                        compare_or_failure,
+                        output.comparer(c, compare_or_failure),
                         _column(src_batch, c),
                         _column(out_batch, c),
                         (sentinels or {}).get(c),

@@ -430,6 +430,35 @@ def compile_formatter(spec: Any) -> Callable[[Any], CastOutcome]:
     return run
 
 
+def compile_inverse(spec: Any) -> Callable[[Any], Any]:
+    """The value a cell the formatter wrote stands for. `ValueError` for a cell that is not the
+    exact form the formatter writes from that value: width, padding and sign included."""
+    model = _resolve(spec, "output")
+    desc = descriptor_for(model.id, "output")
+    twin_id = desc.inverse
+    twin_fields = {
+        k: getattr(model, k) for k in C.PARSE_MODELS[twin_id].model_fields if hasattr(model, k)
+    }
+    twin = C.PARSE_MODELS[twin_id].model_validate({**twin_fields, "id": twin_id})
+    parse = descriptor_for(twin_id, "parse").kernel
+    render = compile_formatter(spec)
+    pad, align = getattr(model, "pad", " "), getattr(model, "align", "right")
+    padded = getattr(model, "width", None) is not None and model.id != "integer/zero-pad/v1"
+
+    def run(cell: Any) -> Any:
+        probe = cell
+        if padded and isinstance(cell, str):
+            probe = cell.lstrip(pad) if align == "right" else cell.rstrip(pad)
+        back = parse(twin, probe)
+        if back.ok:
+            again = render(back.value)
+            if again.ok and again.value == cell:
+                return back.value
+        raise ValueError("not a value this formatter writes")
+
+    return run
+
+
 def _inverse_checked(
     out: CastOutcome,
     parse: Kernel,

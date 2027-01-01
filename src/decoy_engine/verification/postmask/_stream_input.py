@@ -18,6 +18,7 @@ from decoy_engine.detection import batches_are_whole, stated_columns
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.internal.cell_identity import IdentityFacts, IdentityFailure
 from decoy_engine.profiling import KEY_BATCH_ROWS, KeyBatches
+from decoy_engine.verification.postmask._contracts import Compare, OutputContract
 
 if TYPE_CHECKING:
     # Imported for typing only: decoy_engine.profile imports the profiling package.
@@ -60,6 +61,18 @@ class TableBatches:
     # column -> whether the whole column holds whole decimals, filled on first use. A subset of
     # rows is handed the answers of the column it was taken from.
     whole_columns: dict[str, bool] = field(default_factory=dict)
+    # Column -> how its published cells are read back for identity (an output table only).
+    contracts: Mapping[str, OutputContract] = field(default_factory=dict)
+
+    def comparer(self, column: str, compare: Compare) -> Compare:
+        """`compare` for `column`, reading this output back where it was rendered."""
+        contract = self.contracts.get(column)
+        return compare if contract is None else contract.comparing(compare)
+
+    def decoded(self, column: str, source: pa.Array, out: pa.Array) -> Any:
+        """The cells of `out` as the values to compare with `source`, cell by cell."""
+        contract = self.contracts.get(column)
+        return out if contract is None else contract.decoded(source, out)
 
     @contextmanager
     def reading(self, column: str) -> Iterator[None]:

@@ -63,6 +63,7 @@ from decoy_engine.verification.postmask._column_facts import (
     compare_or_failure,
     standalone_writes,
 )
+from decoy_engine.verification.postmask._contracts import OutputContract, comparer, output_contracts
 from decoy_engine.verification.postmask._kept import Kept, left_findings, with_parent_note
 from decoy_engine.verification.postmask.types import ResidualPIIFinding, Severity
 
@@ -115,10 +116,11 @@ def check_residual_pii(
     # the batch check does.
     facts: dict[str, dict[str, ColumnFacts]] = {}
     failed: dict[str, str] = {}
+    contracts = output_contracts(config)
     for table_name, df in output_frames.items():
         try:
             facts[table_name] = {
-                c: _frame_column_facts(table_name, df, c, source_frames)
+                c: _frame_column_facts(table_name, df, c, source_frames, contracts)
                 for c in dict.fromkeys(str(c) for c in df.columns)
             }
         except Exception as exc:
@@ -133,6 +135,7 @@ def _frame_column_facts(
     df: pd.DataFrame,
     col_name: str,
     source_frames: dict[str, pd.DataFrame] | None,
+    contracts: Mapping[str, Mapping[str, OutputContract]],
 ) -> ColumnFacts:
     """The facts one column of a resident frame yields, so the frame check and the batch check
     share `residual_pii_findings` as the only place a finding is built. Read by first position;
@@ -148,7 +151,11 @@ def _frame_column_facts(
         refused = src_view.refused or out_view.refused
         # Each failure is the column's own and is recorded by class name only, as the batch
         # check does: the message of a comparison error can carry a cell value.
-        facts = IdentityFailure(refused) if refused else compare_or_failure(*pair)
+        facts = (
+            IdentityFailure(refused)
+            if refused
+            else comparer(contracts, table_name, col_name, compare_or_failure)(*pair)
+        )
         if isinstance(facts, IdentityFailure):
             identity_error = facts.error
         else:

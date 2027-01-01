@@ -34,6 +34,7 @@ from decoy_engine.verification.postmask._column_facts import (
     cells_distinct_or_error,
     compare_or_failure,
 )
+from decoy_engine.verification.postmask._contracts import OutputContract, comparer, output_contracts
 from decoy_engine.verification.postmask._kept import Kept, with_left_rows
 from decoy_engine.verification.postmask._stream_input import TableBatches
 from decoy_engine.verification.postmask.types import PolicyValidationFinding
@@ -58,6 +59,7 @@ def check_policy_validation(
         List of PolicyValidationFinding (one per configured column).
     """
     findings: list[PolicyValidationFinding] = []
+    contracts = output_contracts(config)
 
     for table_cfg in config.get("tables") or []:
         table_name = table_cfg.get("name")
@@ -79,6 +81,7 @@ def check_policy_validation(
                     strategy=strategy,
                     src_df=src_df,
                     out_df=out_df,
+                    contracts=contracts,
                 )
             )
 
@@ -92,6 +95,7 @@ def _check_one_column(
     strategy: str,
     src_df: pd.DataFrame,
     out_df: pd.DataFrame,
+    contracts: Mapping[str, Mapping[str, OutputContract]],
 ) -> PolicyValidationFinding:
     """Compare source vs output for one column."""
     in_source = column in [str(c) for c in src_df.columns]
@@ -116,7 +120,7 @@ def _check_one_column(
 
     # M11 fix (2026-06-01): a comparison or count that fails is an `error` finding, never
     # a clean "output differs as expected". The class name only: its text can carry a cell.
-    identity = compare_or_failure(src_col, out_col)
+    identity = comparer(contracts, table, column, compare_or_failure)(src_col, out_col)
     if isinstance(identity, IdentityFailure):
         error: str | None = identity.error
     else:

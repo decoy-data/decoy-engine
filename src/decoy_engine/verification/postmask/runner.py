@@ -44,6 +44,11 @@ from decoy_engine.verification.postmask._column_facts import (
     compare_or_failure,
     standalone_writes,
 )
+from decoy_engine.verification.postmask._contracts import (
+    OutputContract,
+    contracted,
+    output_contracts,
+)
 from decoy_engine.verification.postmask._date_sentinels import (
     DeclaredSentinels,
     annotate_findings,
@@ -163,7 +168,9 @@ def run_post_mask(
         counted: list[KeyResult] = []
         report = _assemble(
             config,
-            lambda: _frame_tables(source_frames, output_frames, declared_sentinels(config)),
+            lambda: _frame_tables(
+                source_frames, output_frames, declared_sentinels(config), output_contracts(config)
+            ),
             lambda: fk_findings(
                 config, source_frames, output_frames, keys, _scratch=key_scratch, _counted=counted
             ),
@@ -174,7 +181,9 @@ def run_post_mask(
             distribution=distribution,
             writes=writes,
             kept=_kept or {},
-            subset=_frame_subset(source_frames, output_frames, declared_sentinels(config)),
+            subset=_frame_subset(
+                source_frames, output_frames, declared_sentinels(config), output_contracts(config)
+            ),
         )
         return with_memory_marker(report, counted if keys is None else keys)
 
@@ -198,7 +207,7 @@ def run_post_mask_tables(
         raise ValueError("run_post_mask_tables: memory_limit is above the post-scan cap")
     report = _assemble(
         dict(config),
-        lambda: (dict(source_tables), dict(output_tables), {}),
+        lambda: (dict(source_tables), contracted(output_tables, config), {}),
         lambda: fk_findings(config, {}, {}, keys),
         scratch=scratch,
         memory_limit=memory_limit,
@@ -206,7 +215,7 @@ def run_post_mask_tables(
         distribution=distribution,
         writes=writes,
         kept=_kept or {},
-        subset=_batch_subset(source_tables, output_tables),
+        subset=_batch_subset(source_tables, contracted(output_tables, config)),
     )
     return with_memory_marker(report, keys)
 
@@ -231,6 +240,7 @@ def _frame_subset(
     sources: Mapping[str, pd.DataFrame],
     outputs: Mapping[str, pd.DataFrame],
     declared: Mapping[tuple[str, str], DeclaredSentinels],
+    contracts: Mapping[str, Mapping[str, OutputContract]],
 ) -> Subset:
     """The subset of resident frames, built as the whole frames are, so a column's cells are
     compared the same way."""
@@ -243,7 +253,7 @@ def _frame_subset(
         cells = _first_columns(sources[table]) if table in sources else {}
         if source_rows is not None and column in cells:
             src[table] = cells[column][source_rows].to_frame(column)
-        source_side, output_side, failed = _frame_tables(src, out, declared)
+        source_side, output_side, failed = _frame_tables(src, out, declared, contracts)
         if failed:
             raise ValueError("post-scan rows could not be split")
         answers = whole_columns(_first_columns(outputs[table])[column].to_frame(column))
@@ -309,17 +319,20 @@ def _frame_identity(
     src_view: CellView,
     out_view: CellView,
     declared: DeclaredSentinels | None,
+    contract: OutputContract | None,
 ) -> IdentityFacts | IdentityFailure:
     refused = src_view.refused or out_view.refused
     if refused:
         return IdentityFailure(refused)
-    return compare_without_sentinels(compare_or_failure, src, out, declared)
+    compare = compare_or_failure if contract is None else contract.comparing(compare_or_failure)
+    return compare_without_sentinels(compare, src, out, declared)
 
 
 def _frame_tables(
     source_frames: dict[str, pd.DataFrame],
     output_frames: dict[str, pd.DataFrame],
     declared: Mapping[tuple[str, str], DeclaredSentinels] | None = None,
+    contracts: Mapping[str, Mapping[str, OutputContract]] | None = None,
 ) -> tuple[dict[str, TableBatches], dict[str, TableBatches], dict[str, str]]:
     """Both sides as tables. Each column's identity and distinct counts are read from the frame
     cells first, so no Arrow conversion decides them. A name whose frame cannot be converted at
@@ -346,11 +359,14 @@ def _frame_tables(
                         src_views[c],
                         out_views[c],
                         (declared or {}).get((name, c)),
+                        (contracts or {}).get(name, {}).get(c),
                     )
                     for c, series in out_cols.items()
                     if c in src_cols
                 }
-            out[name] = replace(out_table, identity=identity)
+            out[name] = replace(
+                out_table, identity=identity, contracts=(contracts or {}).get(name, {})
+            )
         except Exception as exc:
             if passes_through(exc):
                 raise

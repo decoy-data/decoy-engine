@@ -112,7 +112,13 @@ def rows_of(table: TableBatches, column: str, mask: np.ndarray) -> TableBatches:
     schema = pa.schema([table.schema.field(table.schema.names.index(column))])
     answers = table.whole_answer(column)
     return TableBatches(
-        table.name, schema, int(mask.sum()), read, table.bounded, whole_columns=answers
+        table.name,
+        schema,
+        int(mask.sum()),
+        read,
+        table.bounded,
+        whole_columns=answers,
+        contracts=table.contracts,
     )
 
 
@@ -219,7 +225,8 @@ def _survivor(
     for before, after in pairs:
         if before is None:
             continue
-        cells = zip(read_cells(before.column(0)), read_cells(after.column(0)), strict=True)
+        published = output.decoded(column, before.column(0), after.column(0))
+        cells = zip(read_cells(before.column(0)), read_cells(published), strict=True)
         same = np.array([cells_same(x, y) for x, y in cells], dtype=bool)
         if not same.any():
             continue
