@@ -66,7 +66,6 @@ def _estimate_in_scope(profile: Any, table_kinds: dict[str, str]) -> bool:
 
 def check_rejections_before_preparation(
     config: Mapping[str, Any],
-    caller_sources: Mapping[str, pa.Table | LazySource],
     profile: Any,
     graph: RelationshipGraph,
     *,
@@ -79,18 +78,13 @@ def check_rejections_before_preparation(
     resolved_substrate: str,
     sink: object | None = None,
 ) -> None:
-    """Raise what routing would raise for this job, from the profile, graph and the
-    residency of the sources alone, so a job that is going to be rejected never
-    prepares (transforms) a table: an explicit `sequential` request that cannot run,
-    or an `auto` relationship job with a lazy transform-bearing mask table that has
-    no bounded route."""
-    bearing = transform_bearing_mask_tables(config)
-    if not bearing or execution_mode not in ("sequential", "auto"):
+    """Refuse an explicit `sequential` request that cannot run before a table is prepared
+    (transformed). What `auto` refuses is the router's alone."""
+    if execution_mode != "sequential" or not transform_bearing_mask_tables(config):
         return
     from decoy_engine.execution._pipeline_routing import (
         _has_cross_table_fk_cycle,
         _sequential_eligible,
-        lazy_transform_route,
         reject_explicit_sequential,
     )
 
@@ -104,12 +98,7 @@ def check_rejections_before_preparation(
         post_scan_resident=post_scan_resident_for(config, sink),
     )
     cyclic = _has_cross_table_fk_cycle(graph)
-    if execution_mode == "sequential":
-        reject_explicit_sequential(eligible, route_reason, cyclic, has_mask_table)
-        return
-    lazy = any(not isinstance(caller_sources.get(name), pa.Table) for name in bearing)
-    if lazy and profile.relationships and has_mask_table:
-        lazy_transform_route(eligible, route_reason, cyclic)
+    reject_explicit_sequential(eligible, route_reason, cyclic, has_mask_table)
 
 
 def decline_out_of_core(

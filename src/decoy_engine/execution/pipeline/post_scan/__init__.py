@@ -13,6 +13,7 @@ from decoy_engine.execution.pipeline.post_scan._gate import (
     publish_after_gate,
     settle,
     tee_reader,
+    unreadable_inputs,
 )
 from decoy_engine.execution.pipeline.post_scan._written import WrittenKeys
 
@@ -26,4 +27,5 @@ __all__ = [
     "publish_after_gate",
     "settle",
     "tee_reader",
+    "unreadable_inputs",
 ]

@@ -48,7 +48,7 @@ from decoy_engine.execution._planner import (
     OUT_OF_CORE_THRESHOLD_ROWS_DEFAULT,
 )
 from decoy_engine.execution._transforms_gate import post_scan_resident_for
-from decoy_engine.execution.pipeline._memory_notice import admits_with_notice
+from decoy_engine.execution.pipeline._memory_notice import admits_unconfirmed, admits_with_notice
 from decoy_engine.reasons import ReasonCode
 
 if TYPE_CHECKING:
@@ -174,6 +174,20 @@ def _sequential_eligible(
     return True, reasons.route.PURE_MASK_FK
 
 
+def linked_hold_reason(eligible: bool, cyclic: bool, eligibility_reason: str) -> str:
+    """The one order of the reasons that keep a linked job off a bounded route: what disqualifies
+    it from sequential, as `_sequential_eligible` names it, and then a cross-table key cycle."""
+    return reasons.route.CROSS_TABLE_CYCLE if eligible and cyclic else eligibility_reason
+
+
+@dataclass(frozen=True)
+class SourceReach:
+    """What the sources of a run let the router do."""
+
+    vault_ooc_safe: bool = False  # the vault of this job collects the same on out-of-core
+    loader: bool = False  # a `source_loader` supplies tables, which nothing can read again
+
+
 @dataclass(frozen=True)
 class BoundedAdmission:
     """Whether a relationship mask job has a bounded route, and the signals behind the answer.
@@ -186,6 +200,14 @@ class BoundedAdmission:
     ooc_compatible: bool
     ooc_reject_code: str | None
     dtype_hazard: bool
+    eligibility_reason: str
+
+    @property
+    def held_reason(self) -> str | None:
+        """The reason a job with no bounded route is held whole, `None` when it has one."""
+        if self.eligible and not self.cyclic:
+            return None
+        return linked_hold_reason(self.eligible, self.cyclic, self.eligibility_reason)
 
     @property
     def admitted(self) -> bool:
@@ -223,7 +245,7 @@ def bounded_admission(
     inert not-compatible one."""
     from decoy_engine.execution._pipeline_routing_fk_dtype import fk_out_of_core_dtype_hazard
 
-    eligible, _reason = _sequential_eligible(
+    eligible, why = _sequential_eligible(
         profile,
         has_generate_table=has_generate_table,
         fidelity_report=fidelity_report,
@@ -234,14 +256,14 @@ def bounded_admission(
     )
     cyclic = _has_cross_table_fk_cycle(graph)
     if not (getattr(profile, "relationships", None) and has_mask_table):
-        return BoundedAdmission(eligible, cyclic, False, None, False)
+        return BoundedAdmission(eligible, cyclic, False, None, False, why)
     compatible, code = out_of_core_compatibility(
         plan, registry=registry, graph=graph, caller_sources=caller_sources, config=config
     )
     hazard = compatible and fk_out_of_core_dtype_hazard(
         plan, graph, caller_sources=caller_sources, source_loader_schemas=source_loader_schemas
     )
-    return BoundedAdmission(eligible, cyclic, compatible, code, hazard)
+    return BoundedAdmission(eligible, cyclic, compatible, code, hazard, why)
 
 
 def reject_explicit_sequential(
@@ -269,14 +291,20 @@ def reject_explicit_sequential(
         )
 
 
-def lazy_transform_route(eligible: bool, route_reason: str, cyclic: bool) -> tuple[str, str]:
-    """Sequential when the job is eligible, else the base reject: the one outcome set
-    for a relationship job with a lazy transform-bearing mask table under `auto`."""
+def lazy_transform_route(
+    eligible: bool, route_reason: str, cyclic: bool, *, readable: bool
+) -> tuple[str, str]:
+    """Sequential when the job is eligible, else full_frame with the notice when the engine can
+    read every table (`readable`), else the base reject: the outcomes of a relationship job with
+    a lazy transform-bearing mask table under `auto`."""
     if eligible and not cyclic:
         return "sequential", route_reason
+    reason = linked_hold_reason(eligible, cyclic, route_reason)
+    if admits_unconfirmed(None, reason, readable=readable):
+        return "full_frame", reason
     raise fk_capacity_refusal(
         UnpricedCapacity(reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED, "lazy_transform"),
-        sequential_reason=reasons.route.CROSS_TABLE_CYCLE if cyclic else route_reason,
+        sequential_reason=reason,
         ooc_code=None,
     )
 
@@ -323,7 +351,7 @@ def decide_execution_route(
     probe_deferred: bool = False,
     lazy_transform_bearing: bool = False,
     fk_ooc_dtype_hazard: bool = False,
-    vault_ooc_safe: bool = False,
+    reach: SourceReach | None = None,
     mixed_admitted: bool = False,
 ) -> tuple[str, str]:
     """Decide `(route, route_reason)` -- `"out_of_core"`, `"sequential"`, `"mixed"`, or
@@ -345,8 +373,12 @@ def decide_execution_route(
         out_of_core_compatible=out_of_core_compatible, fk_ooc_dtype_hazard=fk_ooc_dtype_hazard
     )
     # D3b: the vault is the ONLY disqualifier lifted, and only onto out-of-core.
+    reach = reach or SourceReach()
+    # With the byte estimate on and every table one the engine can read, an estimate that does
+    # not confirm a fit refuses no linked job: it runs and says so.
+    readable = use_byte_estimate_routing and not reach.loader
     vault_ooc_ready = (
-        vault_ooc_safe
+        reach.vault_ooc_safe
         and vault_writer is not None
         and not cyclic
         and has_mask_table
@@ -417,11 +449,9 @@ def decide_execution_route(
         return "mixed", reasons.route.MIXED_GENERATE_MASK_CHUNKED
 
     if lazy_transform_bearing and has_relationships and has_mask_table:
-        # A transform-bearing mask table that is not resident cannot be priced or
-        # probed before it is read, so full-frame is never admitted for it under
-        # `auto`, whatever the byte-estimate flag says (generate+mask included).
-        # Out-of-core declines transforms.
-        return lazy_transform_route(eligible, route_reason, cyclic)
+        # A transform-bearing mask table that is not resident cannot be priced or probed before
+        # it is read, so only `lazy_transform_route` decides it. Out-of-core declines transforms.
+        return lazy_transform_route(eligible, route_reason, cyclic, readable=readable)
 
     # "auto"
     # B1b (§13): flag-gated byte-estimate admission, scoped to
@@ -485,11 +515,15 @@ def decide_execution_route(
         # TB-5 contract migration (§B3) kept the code and deprecated the
         # row-count basis, not the reject itself, so this remains the one
         # irreducible reject class byte-based routing cannot absorb.
-        reason = reasons.route.CROSS_TABLE_CYCLE if (eligible and cyclic) else route_reason
+        reason = linked_hold_reason(eligible, cyclic, route_reason)
         # A plan-only call skipped the probe (`probe_required`); `admits_*` owes the notice.
-        if admits_with_notice(
-            full_frame_fits_estimate, full_frame_fit, reason, vault_writer=vault_writer
-        ) or (use_probe_routing and probe_deferred):
+        if (
+            admits_with_notice(
+                full_frame_fits_estimate, full_frame_fit, reason, vault_writer=vault_writer
+            )
+            or (use_probe_routing and probe_deferred)
+            or admits_unconfirmed(full_frame_fit, reason, readable=readable)
+        ):
             return "full_frame", reason
         raise fk_capacity_refusal(
             _byte_estimate_capacity(full_frame_fit),
@@ -503,23 +537,13 @@ def decide_execution_route(
     # Full-frame-bound: no relationships, a cyclic FK graph (eligible), or a
     # relationship job disqualified from sequential. A cyclic pure-mask job
     # keeps its historical `cross_table_cycle` reason.
-    full_frame_reason = reasons.route.CROSS_TABLE_CYCLE if (eligible and cyclic) else route_reason
-    # Reject before read (fail-closed): a LARGE relationship job that no bounded
-    # route can take would risk a silent full-frame OOM. Divert to a clean typed
-    # error instead of the OOM-killer (GATE-1 #4 prevention half). Reaching this
-    # branch ALREADY implies no bounded route applies -- and this holds at ANY
-    # threshold ordering (L2), not because of one: out-of-core eligibility is a
-    # strict subset of sequential eligibility, and a sequential-eligible
-    # non-cyclic job took the `sequential` early return above before this test,
-    # so an out-of-core-eligible job can never land here regardless of whether
-    # `out_of_core_threshold_rows` sits below `full_frame_reject_rows`. That is
-    # why the condition does NOT re-test `out_of_core_compatible`: the compat GATE
-    # can admit an FK structure
-    # (edges/strategies) for a job whose SHAPE still bars out-of-core (a
-    # generate+mask FK the route cannot generate), and re-testing the flag would
-    # wrongly let such a job fall through to a full-frame OOM. No-relationship
-    # jobs are never rejected here: a large flat single table is the layer-2
-    # auto-chunk route's concern, not a full-frame FK OOM.
+    full_frame_reason = linked_hold_reason(eligible, cyclic, route_reason)
+    # Reject before read (fail-closed): a LARGE relationship job that no bounded route can take
+    # would risk a silent full-frame OOM (GATE-1 #4). Reaching here already means no bounded
+    # route applies, at any threshold ordering (L2): out-of-core eligibility is a strict subset
+    # of sequential eligibility, which returned above. So `out_of_core_compatible` is not tested
+    # again: the compat gate can admit an FK structure for a job whose SHAPE still bars
+    # out-of-core. A job with no relationships is the auto-chunk route's concern.
     if has_relationships and largest_table_rows is not None and rows >= full_frame_reject_rows:
         # An OOC-eligible job never lands here (it is sequential-eligible and so
         # took the out_of_core / sequential early return above), so an ESTIMATED

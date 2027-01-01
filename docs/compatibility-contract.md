@@ -2899,6 +2899,13 @@ short record with `csv_malformed`, the other readers with `source_file.column_co
 message names the record, the line and both counts. A read of the first rows checks those rows only. No config key, plan hash, artifact shape,
 vault format or golden baseline changes.
 
+**Pre-GA change (no refusal of a linked job on an estimate, LINKED-NOTICE, 2027-01-01).** With byte-estimate routing on,
+no `source_loader` and a known memory limit, a linked job that no bounded route can run and that no estimate shows to
+fit is held whole and sends the memory notice. The one refusal left for it is a single input table that the engine can
+see, before reading it, is over the limit. Every job that ran before keeps its route, reason, notice and floor. The
+`full_frame_reject_rows` rule is unchanged. No plan hash of another job, artifact shape, output value or config key
+changes.
+
 **Pre-GA change (one memory notice, and two refusals lifted, MEM-NOTICE, 2026-12-31).** A job that holds its data and
 may need more memory than there is sends `route/memory_may_not_fit`, and records `quality_metrics["memory_notice"]`
 and `RoutePlan.memory` (`need_bytes`, `limit_bytes`, `limit_is_container`). `RoutePlan.memory_notice_due` says whether

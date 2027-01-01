@@ -84,11 +84,7 @@ def read_resident_fallback(
     # Only a job the router judges by its byte estimate can be refused or admitted on it.
     reason = None
     if use_byte_estimate_routing and "generate" not in kinds.values():
-        reason = held_reason(
-            selection.admission,
-            fidelity_report=run_values["fidelity_report"],
-            post_validation=run_values["post_validation"],
-        )
+        reason = held_reason(selection.admission)
     consider_fallback(
         need,
         sources,

@@ -307,7 +307,7 @@ def _fallback_without_probe() -> Any:
     return RunTuning(resident_fallback=True, probe_routing=False)
 
 
-def test_a_vault_keeps_the_refusal_of_a_cycle(
+def test_a_vault_job_of_a_cycle_runs_with_the_notice(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from decoy_engine.vault import vault_writer_for_config
@@ -315,9 +315,9 @@ def test_a_vault_keeps_the_refusal_of_a_cycle(
     config, sources = _linked(tmp_path, cycle=True)
     config["tables"][0]["columns"][0]["vault"] = True
     _ceiling(monkeypatch, 64 * GIB)
-    with pytest.raises(ExecutionError) as refused:
-        _relaxed(config, sources, vault_writer=vault_writer_for_config(config))
-    assert refused.value.code == _REFUSED
+    result, events = _relaxed(config, sources, vault_writer=vault_writer_for_config(config))
+    assert result.outputs["c"].num_rows == ROWS
+    assert len(events.notices()) == 1
 
 
 def test_the_plan_says_the_cycle_runs(tmp_path: Path) -> None:

@@ -458,19 +458,23 @@ def tee_supported() -> bool:
     return all(hasattr(os, flag) for flag in ("O_NOFOLLOW", "O_CLOEXEC", "O_DIRECTORY"))
 
 
-def _deferred(ctx: PipelineRunContext, route: str | None = None) -> bool:
-    """Whether this run's inputs cannot be read back by the gate before the route runs: a loader
-    supplies tables nothing can re-read, and a lazy table that declares transforms is
-    transformed inside the route. The sequential route loads each such table once through a
-    loader resolution the gate tees (`tee_reader`), so it is the one route that is not deferred,
-    and only where `tee_supported` says the scratch writer can run.
-    Outputs that are not resident are read at commit."""
-    lazy_transformed = any(
+def unreadable_inputs(ctx: PipelineRunContext) -> bool:
+    """Whether the gate cannot read this run's inputs as they are: a loader supplies tables
+    nothing can re-read, and a lazy table that declares transforms is transformed in the route."""
+    return ctx.source_loader is not None or any(
         isinstance(ctx.caller_sources.get(name), LazySource)
         for name in transform_bearing_mask_tables(ctx.config)
     )
+
+
+def _deferred(ctx: PipelineRunContext, route: str | None = None) -> bool:
+    """Whether this run's inputs cannot be read back by the gate before the route runs (see
+    `unreadable_inputs`). The sequential route loads each such table once through a loader
+    resolution the gate tees (`tee_reader`), so it is the one route that is not deferred, and only
+    where `tee_supported` says the scratch writer can run. Outputs that are not resident are read
+    at commit."""
     teed = route == "sequential" and tee_supported()
-    return (ctx.source_loader is not None or lazy_transformed) and not teed
+    return unreadable_inputs(ctx) and not teed
 
 
 @contextmanager
