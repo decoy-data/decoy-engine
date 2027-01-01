@@ -14,10 +14,10 @@ from decoy_engine.config import PipelineConfig
 from decoy_engine.declared_casting import profile_descriptors
 from decoy_engine.execution import run_pipeline
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
-from decoy_engine.profile import build_lazy_source
+from decoy_engine.profile import LazySource, build_lazy_source
 from tests.acceptance.test_f06_route_parity import _runtime
 from tests.unit.execution import _subset_run_support as subset_sup
-from tests.unit.execution._transform_testkit import single_table_config
+from tests.unit.execution._transform_testkit import fk_config, fk_tables, single_table_config
 from tests.unit.execution.post_scan import test_gate_identity_rows as identity
 from tests.unit.execution.post_scan.test_gate_source_spelling import ROUTES, _job, _texts
 
@@ -124,16 +124,18 @@ def test_a_generated_table_beside_a_mask_table_publishes(sink: bool, tmp_path: P
 
 
 def test_a_narrowed_stream_run_publishes(tmp_path: Path) -> None:
-    config = _job(tmp_path, "sequential", _texts())
-    sources = {n: build_lazy_source(n, d) for n, d in profile_descriptors(config).items()}
+    parent, child = fk_tables()
+    config = fk_config(tmp_path, parent, child)
+    config["post_scan"] = {"integrity": True}
+    lazy = {n: LazySource(Path(config["sources"][n]["path"])) for n in ("parent", "child")}
 
     result = run_pipeline(
         config,
-        sources,
+        lazy,
         engine_version="removals",
         execution_mode="stream",
-        stream_tables=frozenset({"t"}),
-        chunk_size_rows=7,
+        stream_tables=frozenset({"parent"}),
+        chunk_size_rows=5,
         sink=ParquetTransactionalSink(tmp_path / "out"),
     )
 
