@@ -171,6 +171,8 @@ def decide_with_table_ops(
     raw = ctx.caller_sources[table]
     assert isinstance(raw, LazySource)  # noqa: S101 - `_blocked` checked it
     identity = file_identity(raw)
+    # Every later read goes through this, so a replaced file is reported as changed.
+    pinned = _with_source(ctx, table, PinnedSource.of(raw, identity))
     # The notice goes out before the memory is used: the prepass holds the columns the ops name.
     prepass_need = None
     if not isinstance(named, str):
@@ -182,7 +184,10 @@ def decide_with_table_ops(
         ctx.config,
         table,
         raw.schema,
-        (pa.Table.from_batches([batch]) for batch in raw.iter_batches(ctx.chunk_size_rows)),
+        (
+            pa.Table.from_batches([batch])
+            for batch in pinned.caller_sources[table].iter_batches(ctx.chunk_size_rows)
+        ),
         date_read=date_read,
         registry=ctx.registry,
     )
@@ -195,11 +200,10 @@ def decide_with_table_ops(
         decision = decide_route(replace(lane, config=executor_config, auto_chunk_threshold_rows=1))
         if decision.route == "full_frame" and decision.route_chunked:
             # A streamed route is not priced by the router: this is what it holds.
-            needs = [n for n in (prepass_need, _lane_need(ctx, table, made)) if n is not None]
+            needs = [n for n in (prepass_need, _lane_need(pinned, table, made)) if n is not None]
             consider(max(needs, default=None))
             return lane, decision, {"lane": "stream"}
         reason = "lane_declined"
     else:
         reason = made.declined or "no_rows_left"
-    pinned = _with_source(ctx, table, PinnedSource.of(raw, identity))
     return pinned, decide_route(pinned), _whole_table(reason)
