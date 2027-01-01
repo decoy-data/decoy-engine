@@ -298,7 +298,7 @@ def _stream_table(
                     if code_set_null_seen.get(key[1], False):
                         code_set_corpora[key] = evidence
             for edge, total in zip(incoming_edges, orphan_totals, strict=True):
-                if total and edge.orphan_policy is OrphanPolicy.WARN:
+                if total:
                     warnings.append(orphan_fk_warning(edge, total))
             # The whole stream is consumed, so `counted_rows` holds the totals of the table.
             warnings.extend(counted_warnings(plan, table_name, counted_rows))

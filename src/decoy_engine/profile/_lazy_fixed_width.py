@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 
+from decoy_engine._execution_error import name_repr, name_text
 from decoy_engine.config import FixedWidthLayout
 from decoy_engine.profile._fixed_width_reader import (
     RecordFailure,
@@ -46,8 +47,8 @@ _TO_TABLE_ROWS = 65_536
 
 def _to_batch(
     rows: list[dict[str, Any]], schema: pa.Schema, first: int
-) -> tuple[pa.RecordBatch | None, str | None]:
-    """The rows as one batch, or `(None, message)` when a value does not fit its Arrow type
+) -> tuple[pa.RecordBatch | None, RecordFailure | None]:
+    """The rows as one batch, or `(None, failure)` when a value does not fit its Arrow type
     (an integer beyond 64 bits). A float NaN becomes null, as `pa.Table.from_pandas` does for
     the resident read. The `except` only sets a flag, so the raise (and the cleared rows) happen
     outside any exception context; the message names the column and the record range, no value."""
@@ -64,18 +65,19 @@ def _to_batch(
     if bad is not None:
         count = len(rows)
         rows.clear()
-        return None, (
-            f"records {first} to {first + count - 1}: column {bad!r} has a value that does not "
-            "fit its declared type (an integer outside the 64-bit range)"
+        message = (
+            f"records {first} to {first + count - 1}: column {name_repr(bad)} has a value that "
+            "does not fit its declared type (an integer outside the 64-bit range)"
         )
+        return None, RecordFailure(message, column=name_text(bad))
     return pa.RecordBatch.from_arrays(arrays, schema=schema), None
 
 
 def _next_batch(
     parser: Iterator[dict[str, Any] | RecordFailure], schema: pa.Schema, batch_rows: int, first: int
-) -> tuple[pa.RecordBatch | None, str | None]:
+) -> tuple[pa.RecordBatch | None, RecordFailure | None]:
     """Up to `batch_rows` records as one batch: `(batch, None)`, `(None, None)` at the end of
-    the file, or `(None, message)`. The parse failure and its clearing live in the one shared
+    the file, or `(None, failure)`. The parse failure and its clearing live in the one shared
     collector; this adds only the Arrow conversion."""
     rows, failure = _collect_records(parser, batch_rows)
     if failure is not None or not rows:
@@ -132,7 +134,7 @@ class FixedWidthLazySource(LazyFileIdentity, LazySource):
     def _measure(self) -> FooterFacts:
         """One framing pass: no casts, one record in memory at a time."""
         with self._handle() as handle:
-            count = count_fixed_width_records(handle, self.layout)
+            count = count_fixed_width_records(handle, self.layout, table=self.table)
         return FooterFacts(
             num_rows=count,
             schema=self.schema,
@@ -166,7 +168,7 @@ class FixedWidthLazySource(LazyFileIdentity, LazySource):
     def _stream(
         self, schema: pa.Schema, batch_rows: int, verify: Callable[[], None] | None
     ) -> Generator[pa.RecordBatch, None, None]:
-        failure: str | None = None
+        failure: RecordFailure | None = None
         done = 1  # record ordinal of the next batch's first record
         with self._handle() as handle:
             parser = iter_fixed_width_records(handle, self.layout)
@@ -180,7 +182,7 @@ class FixedWidthLazySource(LazyFileIdentity, LazySource):
             finally:
                 parser.close()
         if failure is not None:
-            _raise_failure(failure)  # `batch` is None here: no record is reachable
+            _raise_failure(failure, self.table)  # `batch` is None here: no record is reachable
         if verify is not None:
             verify()
 

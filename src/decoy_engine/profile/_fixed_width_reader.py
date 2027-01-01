@@ -60,12 +60,10 @@ import pyarrow as pa
 from pydantic import ValidationError as PydanticValidationError
 
 from decoy_engine import fileaccess
-from decoy_engine._execution_error import name_repr
+from decoy_engine._execution_error import name_repr, name_text
 from decoy_engine.config._fixed_width import FixedWidthColumn, FixedWidthLayout
 from decoy_engine.errors import ConfigError, FixedWidthParseError, FixedWidthRecordOverlongError
 from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRole
-
-_OVERLONG_PREFIX = "[overlong] "
 
 _CASTERS: dict[str, type] = {
     "str": str,
@@ -139,7 +137,8 @@ def _cast_value(
         return None, (
             f"{_render_path(path)}: line {line_no}: column {name_repr(column.name)} "
             f"(value length {len(candidate)}) cannot cast to type {column.type!r} "
-            f"(caster raised {type(exc).__name__})"
+            f"(caster raised {type(exc).__name__}). "
+            "Fix the value in the file or the column type in the layout."
         )
 
 
@@ -265,9 +264,14 @@ def read_fixed_width(
 
 @dataclass(frozen=True)
 class RecordFailure:
-    """The first bad line of a fixed-width read: a value-free message, never data."""
+    """The first bad line of a fixed-width read: a value-free message and position, never data."""
 
     message: str
+    line: int | None = None
+    column: str | None = None
+    expected_length: int | None = None
+    found_length: int | None = None
+    kind: type[FixedWidthParseError] = FixedWidthParseError
 
 
 def _decode_line(raw_bytes: bytes) -> str | None:
@@ -282,26 +286,36 @@ def _decode_line(raw_bytes: bytes) -> str | None:
         return None
 
 
-def _frame_failure(line: str, spec: FixedWidthLayout, rendered: str, line_no: int) -> str | None:
-    """The message for a line that is too long or too short for the layout, else None."""
+def _frame_failure(
+    line: str, spec: FixedWidthLayout, rendered: str, line_no: int
+) -> RecordFailure | None:
+    """The failure for a line that is too long or too short for the layout, else None."""
     required_width = spec.record_width
     if spec.exact_record_width and len(line) > required_width:
-        return (
-            f"{_OVERLONG_PREFIX}{rendered}: line {line_no}: record is {len(line)} chars, "
-            f"longer than the layout's exact {required_width} chars (framing error)"
-        )
-    if len(line) < required_width:
-        return (
+        kind: type[FixedWidthParseError] = FixedWidthRecordOverlongError
+        message = (
             f"{rendered}: line {line_no}: record is {len(line)} chars, "
-            f"shorter than the layout's required {required_width} chars (row-width mismatch)"
+            f"longer than the layout's exact {required_width} chars (framing error). "
+            "Fix the line or the layout."
         )
-    return None
+    elif len(line) < required_width:
+        kind = FixedWidthParseError
+        message = (
+            f"{rendered}: line {line_no}: record is {len(line)} chars, "
+            f"shorter than the layout's required {required_width} chars (row-width mismatch). "
+            "Fix the line, or the column start and width values of the layout."
+        )
+    else:
+        return None
+    return RecordFailure(
+        message, line=line_no, expected_length=required_width, found_length=len(line), kind=kind
+    )
 
 
 def _parse_line(
     line: str, spec: FixedWidthLayout, path: str, line_no: int
-) -> tuple[dict[str, Any] | None, str | None]:
-    """Slice and cast one framed line: `(row, None)` or `(None, message)`.
+) -> tuple[dict[str, Any] | None, RecordFailure | None]:
+    """Slice and cast one framed line: `(row, None)` or `(None, failure)`.
 
     The column locals live here, not in the generator, so none outlives a
     failure yield.
@@ -312,7 +326,7 @@ def _parse_line(
         stripped = _strip_pad(raw_value, column)
         value, cast_failure = _cast_value(stripped, raw_value, column, path=path, line_no=line_no)
         if cast_failure is not None:
-            return None, cast_failure
+            return None, RecordFailure(cast_failure, line=line_no, column=name_text(column.name))
         row[column.name] = value
     return row, None
 
@@ -354,17 +368,20 @@ def _records(
             line = _decode_line(raw_bytes)
             del raw_bytes
             if line is None:
-                yield RecordFailure(f"{rendered}: line {line_no}: not valid UTF-8 text")
+                message = (
+                    f"{rendered}: line {line_no}: not valid UTF-8 text. Save the file as UTF-8."
+                )
+                yield RecordFailure(message, line=line_no)
                 return
             if line == "":
                 continue
-            message = _frame_failure(line, spec, rendered, line_no)
+            failure = _frame_failure(line, spec, rendered, line_no)
             row: dict[str, Any] | None = {}
-            if message is None and cast_values:
-                row, message = _parse_line(line, spec, path, line_no)
+            if failure is None and cast_values:
+                row, failure = _parse_line(line, spec, path, line_no)
             del line
-            if message is not None:
-                yield RecordFailure(message)
+            if failure is not None:
+                yield failure
                 return
             yield row
             del row
@@ -374,9 +391,9 @@ def _records(
 
 def _collect_records(
     parser: Iterator[dict[str, Any] | RecordFailure], max_records: int | None
-) -> tuple[list[dict[str, Any]] | None, str | None]:
+) -> tuple[list[dict[str, Any]] | None, RecordFailure | None]:
     """Consume up to `max_records` records from an open parser: `(records, None)`, or
-    `(None, message)`. Reads no record past the cap and leaves the parser open, so a caller can
+    `(None, failure)`. Reads no record past the cap and leaves the parser open, so a caller can
     take the next group from it; the caller closes it.
 
     On failure the partial list is cleared before returning, so the caller
@@ -389,16 +406,19 @@ def _collect_records(
             break
         if isinstance(item, RecordFailure):
             records.clear()
-            return None, item.message
+            return None, item
         records.append(item)
     return records, None
 
 
-def _raise_failure(message: str) -> NoReturn:
-    """Raise the typed parse error for `message`, from a frame holding no file data."""
-    if message.startswith(_OVERLONG_PREFIX):
-        raise FixedWidthRecordOverlongError(message[len(_OVERLONG_PREFIX) :])
-    raise FixedWidthParseError(message)
+def _raise_failure(failure: RecordFailure, table: str | None = None) -> NoReturn:
+    """Raise the typed parse error for `failure`, from a frame holding no file data."""
+    error = failure.kind(failure.message)
+    error.line, error.column = failure.line, failure.column
+    error.expected_length, error.found_length = failure.expected_length, failure.found_length
+    if table is not None:
+        error.table = name_text(table)
+    raise error
 
 
 def read_fixed_width_handle(
@@ -406,8 +426,10 @@ def read_fixed_width_handle(
     layout: FixedWidthLayout | dict[str, Any],
     *,
     max_records: int | None = None,
+    table: str | None = None,
 ) -> pd.DataFrame:
-    """`read_fixed_width` over a handle the caller's policy already authorized."""
+    """`read_fixed_width` over a handle the caller's policy already authorized.
+    `table` is the config table a parse error names."""
     spec = _resolve_layout(layout, path=handle.display)
 
     parser = iter_fixed_width_records(handle, spec)
@@ -418,7 +440,7 @@ def read_fixed_width_handle(
     if failure is not None:
         # Raised after the collector returned: this frame holds no line, value or
         # parsed record, so nothing reachable from the exception carries file content.
-        _raise_failure(failure)
+        _raise_failure(failure, table)
     if records is None:  # pragma: no cover - the collector returns one or the other
         raise RuntimeError("fixed-width parser returned neither records nor a failure")
 
@@ -428,7 +450,9 @@ def read_fixed_width_handle(
     return pd.DataFrame.from_records(records, columns=column_names)
 
 
-def count_fixed_width_records(handle: FileHandle, layout: FixedWidthLayout | dict[str, Any]) -> int:
+def count_fixed_width_records(
+    handle: FileHandle, layout: FixedWidthLayout | dict[str, Any], *, table: str | None = None
+) -> int:
     """Number of non-blank records, from one framing pass of the shared parser.
 
     Blank lines are skipped and a missing final newline is fine. Casts are not
@@ -441,17 +465,19 @@ def count_fixed_width_records(handle: FileHandle, layout: FixedWidthLayout | dic
     spec = _resolve_layout(layout, path=handle.display)
     count, failure = _count_records(handle, spec)
     if failure is not None:
-        _raise_failure(failure)
+        _raise_failure(failure, table)
     return count or 0
 
 
-def _count_records(handle: FileHandle, spec: FixedWidthLayout) -> tuple[int | None, str | None]:
+def _count_records(
+    handle: FileHandle, spec: FixedWidthLayout
+) -> tuple[int | None, RecordFailure | None]:
     count = 0
     parser = iter_fixed_width_records(handle, spec, cast_values=False)
     try:
         for item in parser:
             if isinstance(item, RecordFailure):
-                return None, item.message
+                return None, item
             count += 1
     finally:
         parser.close()
