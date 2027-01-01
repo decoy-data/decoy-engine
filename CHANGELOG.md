@@ -32,8 +32,10 @@ without a `sink` says its answer is provisional when a sink could change it
 
 A job that holds its data and may need more memory than there is sends one notice,
 `route/memory_may_not_fit`. The notice carries the estimated need, the limit and whether the limit is
-a container's. `quality_metrics["memory_notice"]` holds the same figures, and `explain_pipeline`
-returns them in `RoutePlan.memory` with `RoutePlan.memory_notice_due`. It replaces the
+a container's. The event can carry a first figure: for a table with transforms it can be sent before
+the route is known, and `quality_metrics["memory_notice"]` then records the figure of the route that
+ran. `explain_pipeline` returns an estimate in `RoutePlan.memory` with
+`RoutePlan.memory_notice_due`; the run can arrive at another figure. The notice replaces the
 `fk_sequential_fit_unverified` warning of the sequential route.
 
 A linked job with a key cycle, or with `fidelity_report` or `post_validation` on, that the byte
@@ -52,6 +54,11 @@ key columns and checks them before the commit, with the same verdict and report 
 every row is `string` in Parquet output where a resident run gives `null`. A full disk while the
 keys are kept fails the run and publishes nothing.
 
+A strict run (`execution_mode="stream"`) with such a sink is refused with
+`runtime/post_scan_integrity_sink_unreadable`, also for a job that otherwise qualifies. On the
+sequential route `write` can receive a whole table; only the out_of_core route calls
+`write_batches`. The four methods alone therefore do not bound memory.
+
 Limits: a job with a declared column type does not qualify. On Windows a sequential linked run cannot
 write the key files.
 
@@ -60,13 +67,17 @@ write the key files.
 An `auto` run of one table with `filter`, `derive`, `drop_column`, `limit` or `dedupe` on named
 columns can run in chunks when the same job without transforms would: a lazy source and a
 transactional sink. The columns the transforms name are still read whole. The output then goes to
-the sink and is not in `result.outputs`, as for other jobs that stream. In a filter job over 4
-million rows and 15 columns the peak was about 1.4 GiB in chunks and 8.5 GiB with the whole table.
+the sink and is not in `result.outputs`, as for other jobs that stream. In one filter job over 4
+million rows and 15 columns, run both ways, the peak was about 1.4 GiB in chunks and 8.5 GiB with the
+whole table.
 
 A column that no transform names is treated as in the job without transforms, and only in the rows
-that are kept. A filter that keeps no row runs as a whole table, as does every job that is not
-admitted, such as one with quarantine or with a Parquet file whose pandas footer is more than a
-plain record of its columns (a stored index, for example). `quality_metrics["table_ops"]` says which.
+that are kept. Source dates are the exception: they are checked before rows are chosen, so a date
+that cannot be represented fails the job also in a row that is dropped. A filter that keeps no row
+runs as a whole table, as does every job that is not admitted, such as one with quarantine or with a
+Parquet file whose pandas footer is more than a plain record of its columns (a stored index, for
+example). A job that could have run in chunks (one table, a lazy source, a sink that takes batches)
+has `quality_metrics["table_ops"]`, which says which way it ran and why. Other jobs do not have it.
 
 The memory notice of a run in chunks is priced from what the transforms and one chunk hold, not from
 the peak of the process. `explain_pipeline` says that such a job is decided from the data
@@ -80,9 +91,9 @@ memory grew with the rows. One very large row group is still read at once, and t
 a source still reads some batches ahead.
 
 Measured with linked tables through the command line on a Mac with PyArrow 26.0.1, peak memory in
-MiB, without and with this change: 4 million rows, 1,351 and 1,072 (Parquet), 1,467 and 1,155 (CSV);
-16 million rows, 2,279 and 1,150 (Parquet), 2,211 and 1,248 (CSV). With a 1 GiB memory limit and 16
-million rows, over three runs: about 1,930 to 2,150 and 795 to 946 (Parquet), about 2,030 to 2,060
+MiB, this release without and with the batched reads: 4 million child rows, 1,351 and 1,072 (Parquet), 1,467 and 1,155 (CSV);
+16 million child rows, 2,279 and 1,150 (Parquet), 2,211 and 1,248 (CSV). With a 1 GiB memory limit and 16
+million child rows, over three runs: about 1,930 to 2,150 and 795 to 946 (Parquet), about 2,030 to 2,060
 and 917 to 988 (CSV); a seventh run reached 1,028. Run time did not change beyond the spread between
 runs.
 
