@@ -31,7 +31,6 @@ from decoy_engine.execution._mem_estimate import (
     estimate_peak_bytes,
     fits,
 )
-from decoy_engine.execution.pipeline import _lazy_input
 from decoy_engine.keyprovider import SecretKeyProvider
 from decoy_engine.profile import profile_source
 from decoy_engine.profile._readers import LazySource
@@ -545,10 +544,13 @@ def test_late_null_columns_are_not_admitted_to_full_frame_by_a_one_byte_price(
     # A fidelity report leaves no bounded route, so the price alone decides. The wide price does
     # not fit, so the job runs with the one memory notice, sent before any table is read whole.
     order: list[str] = []
-    real = _lazy_input.materialize_source
-    monkeypatch.setattr(
-        _lazy_input, "materialize_source", lambda v: order.append("read") or real(v)
-    )
+    real = LazySource.to_table
+
+    def whole_read(self: LazySource, *a: Any, **k: Any) -> pa.Table:
+        order.append("read")
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(LazySource, "to_table", whole_read)
 
     class Sink:
         def on_event(self, event: Any) -> None:
@@ -565,6 +567,7 @@ def test_late_null_columns_are_not_admitted_to_full_frame_by_a_one_byte_price(
     assert result.quality_metrics["execution"]["route_reason"] == "fidelity_report_requested"
     assert order.count("notice") == 1
     assert order[0] == "notice"
+    assert ("read" in order) is (source_kind == "lazy")
 
 
 @pytest.mark.parametrize("source_kind", ["lazy", "resident"])

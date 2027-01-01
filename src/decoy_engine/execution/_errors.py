@@ -203,7 +203,7 @@ class PricedCapacity:
     banded_bytes: int
     budget_bytes: int
     host_limit_bytes: int
-    route: Literal["full_frame", "sequential"]
+    route: Literal["full_frame", "sequential", "floor"]  # "floor": proven bytes, no estimate
 
     def __post_init__(self) -> None:
         for figure in (
@@ -213,8 +213,8 @@ class PricedCapacity:
             self.host_limit_bytes,
         ):
             _count(figure)
-        if self.route not in ("full_frame", "sequential"):
-            raise TypeError("a priced capacity names the full_frame or sequential route")
+        if self.route not in ("full_frame", "sequential", "floor"):
+            raise TypeError("a priced capacity names full_frame, sequential or floor")
 
 
 @dataclass(frozen=True)
@@ -308,6 +308,10 @@ def fk_capacity_refusal(
                 "execution_mode."
             )
     elif isinstance(case, PricedCapacity):
+        if case.route == "floor":
+            return ExecutionError(
+                code=reasons.runtime.FK_INPUT_EXCEEDS_MEMORY, _seal=_CAPACITY_SEAL
+            )
         if case.route == "sequential":
             # A strict lower bound, so the text names no band and no bounded route.
             summary = reasons.get(
@@ -336,9 +340,17 @@ def fk_capacity_refusal(
             return refusal
         code = reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED
         detail = (
-            f"The estimate is {case.estimate_bytes} bytes. With its 30% error band that is "
-            f"{case.banded_bytes} bytes, which is not under the budget of {case.budget_bytes} "
-            f"bytes. The host limit is {case.host_limit_bytes} bytes. {bounded} {_BOUNDED_REMEDY}"
+            (
+                f"The input alone holds at least {case.estimate_bytes} bytes and the host limit is "
+                f"{case.host_limit_bytes} bytes. No bounded route applies ({reason}). Run on a "
+                "machine with more memory, or reduce the job size."
+            )
+            if case.route == "floor"
+            else (
+                f"The estimate is {case.estimate_bytes} bytes. With its 30% error band that is "
+                f"{case.banded_bytes} bytes, which is not under the budget of {case.budget_bytes} "
+                f"bytes. The host limit is {case.host_limit_bytes} bytes. {bounded} {_BOUNDED_REMEDY}"
+            )
         )
     else:
         raise TypeError("an unknown capacity case")

@@ -32,6 +32,7 @@ from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core import resolve_budget
 from decoy_engine.execution.pipeline import _resident_fit as rf
 from decoy_engine.execution.pipeline import _sequential_fit as sf
+from decoy_engine.execution.pipeline._memory_notice import NOTICE_FACTOR
 from decoy_engine.execution.pipeline._resident_bytes import (
     caller_table_spec,
     input_bytes,
@@ -265,7 +266,7 @@ def test_at_5_an_unverified_run_gets_one_notice_with_three_counts_before_the_rou
     assert notice.reason is not None
     counts = dict(notice.reason.context.counts)
     assert counts["limit_bytes"] == 10_000
-    assert counts["need_bytes"] * 0.6 > 10_000
+    assert counts["need_bytes"] * NOTICE_FACTOR > 10_000
     order = run.events
     at = order.index(notice)
     route_at = next(i for i, e in enumerate(order) if isinstance(e, RouteEvent))

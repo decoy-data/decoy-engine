@@ -487,9 +487,9 @@ def decide_execution_route(
         # irreducible reject class byte-based routing cannot absorb.
         reason = reasons.route.CROSS_TABLE_CYCLE if (eligible and cyclic) else route_reason
         # A plan-only call skipped the probe (`probe_required`); `admits_*` owes the notice.
-        if (use_probe_routing and probe_deferred) or admits_with_notice(
+        if admits_with_notice(
             full_frame_fits_estimate, full_frame_fit, reason, vault_writer=vault_writer
-        ):
+        ) or (use_probe_routing and probe_deferred):
             return "full_frame", reason
         raise fk_capacity_refusal(
             _byte_estimate_capacity(full_frame_fit),

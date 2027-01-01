@@ -238,6 +238,26 @@ class TestUnpricedRefusal:
             UnpricedCapacity(reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED, "byte_estimate")
         ]
 
+    @pytest.mark.parametrize("missing", ["host_limit", "price"])
+    def test_no_price_or_no_known_limit_refuses_without_a_vault(
+        self,
+        tmp_path: Path,
+        estimates: list[int],
+        host_limit: Callable[[int | None], None],
+        missing: str,
+    ) -> None:
+        cfg, sources = _job(tmp_path)
+        allowance = _between(_measure(cfg, sources, estimates))
+        if missing == "host_limit":
+            host_limit(None)
+        else:
+            sources = {n: LazySource(path=Path(cfg["sources"][n]["path"])) for n in sources}
+        kwargs = _run_kwargs(allowance, cfg)
+        del kwargs["vault_writer"]
+        with pytest.raises(ExecutionError) as exc:
+            run_pipeline(cfg, sources, engine_version=_VERSION, **kwargs)
+        assert exc.value.code == _REJECT
+
     def test_an_unpriceable_lazy_table_keeps_the_unpriced_text(
         self, tmp_path: Path, host_limit: Callable[[int | None], None]
     ) -> None:

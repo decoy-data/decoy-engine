@@ -16,7 +16,10 @@ from typing import TYPE_CHECKING, Any, Final
 from decoy_engine import reasons
 from decoy_engine._run_threads import run_native_threads
 from decoy_engine.execution._operator_registry import NOT_OBSERVED
-from decoy_engine.execution.pipeline._memory_notice import assessment, sent_assessment
+from decoy_engine.execution.pipeline._memory_notice import (
+    assessment,
+    sent_assessment,
+)
 from decoy_engine.run_result import ROUTE_AUTO_CHUNK, ROUTE_NAMES, route_name
 from decoy_engine.run_result._route_names import LANE_CHUNKED
 
@@ -91,6 +94,8 @@ class RoutePlan:
     # What a job that holds its data may need, when it could be priced: `need_bytes`,
     # `limit_bytes` and `limit_is_container`.
     memory: Mapping[str, int] | None = None
+    # Whether the run owes the memory notice. Provisional when `probe_required` is set.
+    memory_notice_due: bool = False
 
 
 def planned_lane(decision: RouteDecision) -> str | None:
@@ -135,6 +140,7 @@ def initial_route_plan(ctx: PipelineRunContext, decision: RouteDecision) -> Rout
         rejections={} if chunk is None else dict(chunk.rejections),
         transitions=(),
         memory=None if (held := assessment()) is None else held.counts(),
+        memory_notice_due=sent_assessment() is not None,
     )
 
 

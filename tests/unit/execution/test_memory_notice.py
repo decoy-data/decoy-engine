@@ -15,6 +15,7 @@ from decoy_engine.execution import ExecutionError, explain_pipeline, out_of_core
 from decoy_engine.execution._mem_estimate import FullFrameFit
 from decoy_engine.execution.out_of_core import _budget
 from decoy_engine.execution.pipeline import _lazy_input, _memory_notice
+from decoy_engine.execution.pipeline._memory_notice import NOTICE_FACTOR
 from decoy_engine.profile import build_lazy_source
 from decoy_engine.release import __version__
 
@@ -37,6 +38,13 @@ class Events:
 def _ceiling(monkeypatch: pytest.MonkeyPatch, value: int) -> None:
     for module in (out_of_core, _budget):
         monkeypatch.setattr(module, "detect_effective_memory_bytes", lambda: value)
+
+
+def _small_machine(monkeypatch: pytest.MonkeyPatch, limit: int) -> None:
+    """A machine whose limit is under this test's input. The routing budget has a 64 MiB floor,
+    which a real machine's limit is far above; lowering it keeps the budget inside the limit."""
+    _ceiling(monkeypatch, limit)
+    monkeypatch.setattr(_budget, "_MIN_BUDGET_BYTES", 1)
 
 
 def _job(tmp_path: Path, *, shuffle: bool = True) -> tuple[dict[str, Any], dict[str, pa.Table]]:
@@ -79,7 +87,7 @@ def test_a_held_job_that_may_not_fit_gets_one_notice(
     (notice,) = events.notices()
     counts = dict(notice.reason.context.counts)
     assert counts["limit_bytes"] == 16 * 1024 * 1024
-    assert counts["need_bytes"] * 0.6 > counts["limit_bytes"]
+    assert counts["need_bytes"] * NOTICE_FACTOR > counts["limit_bytes"]
     stored = result.quality_metrics["memory_notice"]
     assert stored == {
         "need_bytes": counts["need_bytes"],
@@ -101,7 +109,7 @@ def test_explain_carries_the_assessment(tmp_path: Path, monkeypatch: pytest.Monk
     _ceiling(monkeypatch, 16 * 1024 * 1024)
     plan = explain_pipeline(config, sources, engine_version=__version__)
     assert plan.memory is not None
-    assert plan.memory["need_bytes"] * 0.6 > plan.memory["limit_bytes"]
+    assert plan.memory["need_bytes"] * NOTICE_FACTOR > plan.memory["limit_bytes"]
 
 
 @pytest.mark.parametrize("entry", ["run", "explain"])
@@ -260,7 +268,7 @@ def test_a_floor_above_the_limit_refuses_the_cycle_before_the_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config, _ = _linked(tmp_path, cycle=True)
-    _ceiling(monkeypatch, 100_000)
+    _small_machine(monkeypatch, 200_000)
     sources = {n: build_lazy_source(n, config["sources"][n]) for n in ("p", "c")}
     reads: list[str] = []
     real = _lazy_input.materialize_source
@@ -273,7 +281,7 @@ def test_a_floor_above_the_limit_refuses_the_cycle_before_the_read(
             sources,
             engine_version=__version__,
             progress=Events(),
-            out_of_core_budget_bytes=_BUDGET,
+            out_of_core_budget_bytes=150_000,
             tuning=_fallback_without_probe(),
         )
     assert refused.value.code == _REFUSED
@@ -324,9 +332,8 @@ def test_the_plan_says_the_cycle_runs(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(("peak", "admitted"), [(GIB, True), (100 * GIB, False)])
 def test_a_measured_peak_far_over_the_limit_still_refuses(peak: int, admitted: bool) -> None:
-    fit = FullFrameFit(False, GIB, 2 * GIB, GIB, 8 * GIB)
+    fit = FullFrameFit(False, GIB, 2 * GIB, GIB, 8 * GIB, probe_peak_bytes=peak)
     with _memory_notice.notice_scope():
-        _memory_notice.note_probe(peak)
         answer = _memory_notice.admits_with_notice(
             False, fit, reasons.route.CROSS_TABLE_CYCLE, vault_writer=None
         )
@@ -361,7 +368,7 @@ def test_a_checked_linked_job_over_the_limit_refuses_before_the_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, check: dict[str, bool]
 ) -> None:
     config, _ = _linked(tmp_path, cycle=False)
-    _ceiling(monkeypatch, 100_000)
+    _small_machine(monkeypatch, 200_000)
     sources = {n: build_lazy_source(n, config["sources"][n]) for n in ("p", "c")}
     reads: list[str] = []
     real = _lazy_input.materialize_source
@@ -373,7 +380,7 @@ def test_a_checked_linked_job_over_the_limit_refuses_before_the_read(
             config,
             sources,
             engine_version=__version__,
-            out_of_core_budget_bytes=_BUDGET,
+            out_of_core_budget_bytes=150_000,
             tuning=_fallback_without_probe(),
             **check,
         )

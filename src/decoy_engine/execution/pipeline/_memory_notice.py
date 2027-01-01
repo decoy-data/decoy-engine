@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import wraps
 from typing import TYPE_CHECKING, Any, Final, TypeVar
 
@@ -33,9 +33,9 @@ if TYPE_CHECKING:
 
 T = TypeVar("T")
 
-# The size model runs 2 to 3.5 times above the measured peak at one million rows, so the notice
-# starts where the expected use is about half to four fifths of the limit.
-NOTICE_FACTOR: Final = 0.6
+# Peak to price at 4M rows was 0.70 for a 4-column table and 0.36 for a 30-column one, so no one
+# factor fits both: 0.85 is a compromise, the notice at about 82% and 42% of the limit in real use.
+NOTICE_FACTOR: Final = 0.85
 
 
 @dataclass(frozen=True)
@@ -58,12 +58,14 @@ class MemoryAssessment:
 class _Run:
     assessment: MemoryAssessment | None = None
     sent: bool = False
-    relaxed: bool = False  # routing admitted a job it used to refuse
-    probe_bytes: int | None = None  # the routing probe's measured peak
+    # The refusal reason and budget of a job routing used to refuse, once it is admitted.
+    relaxed: tuple[str, int] | None = None
     routed_bytes: int | None = None  # the price routing judged an admitted job by
 
 
 _run: ContextVar[_Run | None] = ContextVar("decoy_memory_notice", default=None)
+# Apart from the run record: a physical plan is captured outside any run and measures too.
+_measured: ContextVar[list[int] | None] = ContextVar("decoy_probe_peak", default=None)
 
 
 @contextmanager
@@ -88,11 +90,27 @@ def sent_assessment() -> MemoryAssessment | None:
     return None if held is None or not held.sent else held.assessment
 
 
+@contextmanager
+def measured_peak() -> Iterator[list[int]]:
+    """Collects what the routing probe measures inside the block."""
+    box: list[int] = []
+    token = _measured.set(box)
+    try:
+        yield box
+    finally:
+        _measured.reset(token)
+
+
 def note_probe(estimated_bytes: int | None) -> None:
     """Keep the routing probe's measured peak: only that figure may refuse against the limit."""
-    held = _run.get()
-    if held is not None and estimated_bytes is not None:
-        held.probe_bytes = estimated_bytes
+    box = _measured.get()
+    if box is not None and estimated_bytes is not None:
+        box.append(estimated_bytes)
+
+
+def with_peak(fit: FullFrameFit | None, box: list[int]) -> FullFrameFit | None:
+    """`fit`, carrying the measured peak so every comparison of it sees the same figure."""
+    return fit if fit is None or not box else replace(fit, probe_peak_bytes=box[-1])
 
 
 # The linked jobs no bounded route can run: a key cycle, and a job whose output is checked as a whole.
@@ -103,13 +121,17 @@ _HELD_WHOLE: Final = (
 )
 
 
-def holds_linked_tables(
+def held_reason(
     admission: BoundedAdmission | None, *, fidelity_report: bool, post_validation: bool
-) -> bool:
-    """True when a linked job must hold its tables, so the routing may admit it with a notice."""
+) -> str | None:
+    """Why a linked job must hold its tables, in the router's order, or `None` when it need not."""
     if admission is None:
-        return False
-    return (admission.cyclic and admission.eligible) or fidelity_report or post_validation
+        return None
+    if fidelity_report:
+        return reasons.route.FIDELITY_REPORT_REQUESTED
+    if post_validation:
+        return reasons.route.POST_VALIDATION_REQUESTED
+    return reasons.route.CROSS_TABLE_CYCLE if admission.cyclic and admission.eligible else None
 
 
 def admits_with_notice(
@@ -128,14 +150,13 @@ def admits_with_notice(
         return False
     if fit is None or fit.host_limit_bytes is None:
         return False
+    ceiling = fit.host_limit_bytes * (1 + K_CALIBRATION_ERROR_BAND)
+    if fit.probe_peak_bytes is not None and fit.probe_peak_bytes > ceiling:
+        return False
     held = _run.get()
-    if held is None:  # a plan-only call: the same answer as the run, with nothing to record
-        return True
-    if held.probe_bytes is not None:
-        if held.probe_bytes > fit.host_limit_bytes * (1 + K_CALIBRATION_ERROR_BAND):
-            return False
-    held.relaxed = True
-    held.routed_bytes = fit.estimate_bytes
+    if held is not None:  # None: a physical plan, which has nothing to record
+        held.relaxed = (reason, fit.budget_bytes)
+        held.routed_bytes = fit.estimate_bytes
     return True
 
 
@@ -149,22 +170,11 @@ def never_below_routed(need: int | None) -> int | None:
 
 def relaxed() -> bool:
     held = _run.get()
-    return held is not None and held.relaxed
+    return held is not None and held.relaxed is not None
 
 
-def over_budget(need: int | None, budget_bytes: int | None) -> bool:
-    """Whether the routing budget cannot show this price to fit."""
-    from decoy_engine.execution._mem_estimate import K_CALIBRATION_ERROR_BAND
-    from decoy_engine.execution.out_of_core import resolve_budget
-
-    budget = resolve_budget(budget_bytes).budget_bytes
-    return need is not None and need * (1 + K_CALIBRATION_ERROR_BAND) >= budget
-
-
-def require_floor(sources: Mapping[str, object]) -> None:
-    """Refuse an admitted cycle whose proven bytes are over the limit, before they are read."""
-    from decoy_engine.execution._errors import PricedCapacity, fk_capacity_refusal
-    from decoy_engine.execution.out_of_core import resolve_budget
+def proven_floor(sources: Mapping[str, object]) -> int | None:
+    """The bytes these sources certainly hold, from facts already known."""
     from decoy_engine.execution.pipeline._resident_bytes import (
         caller_table_spec,
         lazy_spec,
@@ -178,17 +188,58 @@ def require_floor(sources: Mapping[str, object]) -> None:
             specs.append(caller_table_spec(source))
         elif (footer := known_footer(source)) is not None:
             specs.append(lazy_spec(*footer))
+    return lower_bound_bytes(specs) if specs else None
+
+
+def refuse_over_floor(bound: int | None, *, reason: str, budget_bytes: int) -> None:
+    """Refuse a job whose proven bytes are over the limit, before they are read."""
+    from decoy_engine.execution._errors import PricedCapacity, fk_capacity_refusal
+
     limit = memory_limit()
-    if not specs or limit is None:
+    if bound is None or limit is None or bound <= limit[0]:
         return
-    bound = lower_bound_bytes(specs)
-    if bound > limit[0]:
-        budget = resolve_budget(None).budget_bytes
-        raise fk_capacity_refusal(
-            PricedCapacity(bound, bound, budget, limit[0], "full_frame"),
-            sequential_reason=reasons.route.CROSS_TABLE_CYCLE,
-            ooc_code=None,
-        )
+    raise fk_capacity_refusal(
+        PricedCapacity(bound, bound, budget_bytes, limit[0], "floor"),
+        sequential_reason=reason,
+        ooc_code=None,
+    )
+
+
+def require_floor(sources: Mapping[str, object]) -> None:
+    """The floor of a job the router has admitted with a notice."""
+    held = _run.get()
+    if held is not None and held.relaxed is not None:
+        reason, budget = held.relaxed
+        refuse_over_floor(proven_floor(sources), reason=reason, budget_bytes=budget)
+
+
+def consider_fallback(
+    need: int | None,
+    sources: Mapping[str, object],
+    *,
+    reason: str | None,
+    budget_bytes: int | None,
+) -> None:
+    """The floor and the notice before the resident fallback reads its tables whole.
+
+    The router has not run yet, so this refuses only what the router is certain to refuse: a
+    linked job that must hold its tables (`reason`) and whose estimate cannot fit. Every estimate
+    of those tables is at least their proven bytes. Proven bytes over the limit are therefore over
+    any budget within the limit, and over a larger budget that the banded bytes reach.
+    """
+    from decoy_engine.execution._mem_estimate import K_CALIBRATION_ERROR_BAND
+    from decoy_engine.execution.out_of_core import resolve_budget
+
+    if reason is None:
+        consider(need)
+        return
+    budget = resolve_budget(budget_bytes).budget_bytes
+    banded = 1 + K_CALIBRATION_ERROR_BAND
+    bound, limit = proven_floor(sources), memory_limit()
+    if bound is not None and limit is not None:
+        if budget <= limit[0] or bound * banded >= budget:
+            refuse_over_floor(bound, reason=reason, budget_bytes=budget)
+    consider(need, always=need is not None and need * banded >= budget)
 
 
 def price_bytes(
@@ -252,13 +303,13 @@ def memory_limit() -> tuple[int, bool] | None:
 def consider(need: int | None, *, always: bool = False) -> None:
     """Record what a holding job may need, and send the run's notice when it may not fit.
 
-    The first priced holding phase is the run's assessment. `always` is an admission that the
-    routing used to refuse.
+    Each known price replaces the assessment until the notice is out, so the notice shows the
+    price that led to it. `always` is an admission that the routing used to refuse.
     """
     held = _run.get()
     if held is None or held.sent:
         return
-    if held.assessment is None and need is not None and (limit := memory_limit()) is not None:
+    if need is not None and (limit := memory_limit()) is not None:
         held.assessment = MemoryAssessment(need, *limit)
     found = held.assessment
     if found is None or not (always or found.need_bytes * NOTICE_FACTOR > found.limit_bytes):

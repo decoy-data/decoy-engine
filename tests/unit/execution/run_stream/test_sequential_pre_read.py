@@ -28,6 +28,7 @@ from decoy_engine.execution import _pipeline_sources, run_pipeline
 from decoy_engine.execution._errors import ExecutionError, sequential_fit_counts
 from decoy_engine.execution.pipeline import _lazy_input, _routing_facts
 from decoy_engine.execution.pipeline import _resident_fit as rf
+from decoy_engine.execution.pipeline._memory_notice import NOTICE_FACTOR
 from decoy_engine.profile import _lazy_csv, _lazy_identity
 from decoy_engine.profile._lazy_csv import CsvLazySource
 from decoy_engine.profile._readers import LazySource
@@ -256,7 +257,7 @@ def _assert_one_notice(out: _Out, *, kill: int) -> None:
     assert len(notices) == 1
     counts = dict(notices[0].reason.context.counts)
     assert counts["limit_bytes"] == kill
-    assert counts["need_bytes"] * 0.6 > kill
+    assert counts["need_bytes"] * NOTICE_FACTOR > kill
 
 
 # ---- AT-1 to AT-3: the lazy Parquet chain -----------------------------------------------------
