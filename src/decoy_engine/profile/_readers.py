@@ -441,11 +441,8 @@ class ParquetFileSource(_PolicyBound):
 
 @dataclass(frozen=True)
 class FixedWidthFileSource(_PolicyBound):
-    """`ProfileSource` for a local fixed-width file.
-
-    Row count is exact: one framing pass of the shared parser (no casts; blank lines skipped, a
-    missing final newline fine). The bounded sample reads only the first `sample_rows` records.
-    """
+    """Local fixed-width `ProfileSource`: an exact row count from one framing pass (no casts), and
+    a bounded sample of the first `sample_rows` records."""
 
     path: Path
     layout: Any
