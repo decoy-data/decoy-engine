@@ -9,7 +9,7 @@ from typing import Any
 import pyarrow as pa
 import pytest
 
-from decoy_engine.errors import ExecutionError
+from decoy_engine._execution_error import ExecutionError
 from decoy_engine.execution._strategies._date_shift import DateShiftStrategyHandler
 from decoy_engine.execution._strategies._hash import HashStrategyHandler
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
