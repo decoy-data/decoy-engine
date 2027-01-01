@@ -399,18 +399,20 @@ def aggregate_input(
     stays as it is, and any other text stays text, which the aggregate then judges."""
     if col.get("type") != "derived_aggregate":
         return generated
-    source = str(col.get("column"))
-    dtype = types.get((table, source))
-    if dtype is None or source not in generated:
-        return generated
-    if pa.types.is_integer(dtype):
-        cast: Any = int
-    elif pa.types.is_floating(dtype):
-        cast = float
-    else:
-        return generated
-    values = [cast(v) if isinstance(v, str) else v for v in generated[source]]
-    return {**generated, source: values}
+    from decoy_engine import config
+
+    # The one resolver says which column is read; a per-parent aggregate reads another table.
+    for edge in config.iter_generate_input_refs({"name": table}, col):
+        source = edge.source_column
+        if edge.option != "column" or edge.source_table != table or source not in generated:
+            continue
+        dtype = types.get((table, source))
+        if dtype is None or not (pa.types.is_integer(dtype) or pa.types.is_floating(dtype)):
+            continue
+        cast: Any = int if pa.types.is_integer(dtype) else float
+        values = [cast(v) if isinstance(v, str) else v for v in generated[source]]
+        return {**generated, source: values}
+    return generated
 
 
 def restore_declared(
