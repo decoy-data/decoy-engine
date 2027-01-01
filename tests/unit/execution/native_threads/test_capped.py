@@ -10,11 +10,14 @@ from pathlib import Path
 
 import pytest
 
+from tests._hard_cap import needs_hard_cap
+
 pytestmark = pytest.mark.serial
 
 ENGINE = "s3-threads-capped"
 
 
+@needs_hard_cap
 def test_a_memory_capped_isolated_run_keeps_one_thread(tmp_path: Path) -> None:
     """The Rust pool is sized to the host and its stacks count against RLIMIT_DATA, so a capped
     run with no thread request resolves to one thread (recorded as explicit)."""

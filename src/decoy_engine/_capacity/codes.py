@@ -53,6 +53,7 @@ _VALIDATOR_RUN = (
 CAPACITY_EXCLUSIONS: Final[Mapping[str, str]] = types.MappingProxyType(
     {
         reasons.warning.MEMORY_NOT_MEASURED: "a notice beside a run; it refuses nothing",
+        reasons.runtime.ISOLATED_MEMORY_CAP_UNSUPPORTED: _NOT_MEMORY,
         reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED: _ROUTING,
         reasons.runtime.FK_FULL_FRAME_OOM_RISK_REJECTED_ESTIMATED: _ROUTING,
         reasons.runtime.OUT_OF_CORE_BUDGET_INVALID: _SETTING,
