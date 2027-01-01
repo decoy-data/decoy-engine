@@ -14,7 +14,13 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from decoy_engine.detection._iban_spans import HEAD_RE2, IBAN_SPANS, IbanSpans
+from decoy_engine.detection._iban_spans import (
+    HEAD_RE2,
+    IBAN_SPANS,
+    SPACES_RE2,
+    IbanSpans,
+    compact_re2,
+)
 from decoy_engine.detection._patterns import _EMAIL_AT_RE, _EMAIL_LOCAL_RE, _EMAIL_RE
 
 
@@ -87,6 +93,11 @@ def _iban_cells(text: pa.Array) -> pa.Array:
     found = np.zeros(len(text), dtype=bool)
     starts = pc.fill_null(pc.match_substring_regex(text, HEAD_RE2), False)
     candidates = np.flatnonzero(starts.to_numpy(zero_copy_only=False))
+    # Ordinary text has many starts ("day 12"), and few that name a country.
+    if len(candidates):
+        compact = pc.replace_substring_regex(text.take(pa.array(candidates)), SPACES_RE2, "")
+        named = pc.match_substring_regex(compact, compact_re2())
+        candidates = candidates[named.to_numpy(zero_copy_only=False)]
     for first in range(0, len(candidates), _SLICE):
         at = candidates[first : first + _SLICE]
         found[at] = [IBAN_SPANS.found_in(cell) for cell in text.take(pa.array(at)).to_pylist()]

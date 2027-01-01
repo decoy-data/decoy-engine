@@ -6,6 +6,7 @@ Values are made up.
 from __future__ import annotations
 
 import re
+import string
 import time
 
 import pyarrow as pa
@@ -15,7 +16,13 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from decoy_engine.detection import contains_email, contains_iban, count_holding_rows
-from decoy_engine.detection._iban_spans import HEAD_RE2, IBAN_SPANS
+from decoy_engine.detection._iban_spans import (
+    HEAD_RE2,
+    IBAN_SPANS,
+    _country_rule,
+    compact_re2,
+)
+from decoy_engine.detection._validators import _IBAN_COUNTRIES
 from decoy_engine.detection._patterns import _EMAIL_RE
 from decoy_engine.detection.detectors import iter_spans
 
@@ -182,3 +189,11 @@ def test_the_arrow_search_for_an_iban_start_sees_every_space_and_digit() -> None
     digits = [c for c in chars if re.match(r"\d", c)]
     heads = pa.array([f"DE{c}89" for c in spaces] + [f"DE8{d}" for d in digits])
     assert pc.all(pc.match_substring_regex(heads, HEAD_RE2)).as_py()
+
+
+def test_the_narrow_arrow_condition_knows_every_country_of_both_readings() -> None:
+    pairs = [a + b for a in string.ascii_uppercase for b in string.ascii_uppercase]
+    countries = [c for c in pairs if c in _IBAN_COUNTRIES or _country_rule(c)]
+    assert len(countries) > 60
+    texts = pa.array([f"{c.lower()}00{'A' * 11}" for c in countries])
+    assert pc.all(pc.match_substring_regex(texts, compact_re2())).as_py()

@@ -22,12 +22,13 @@ from __future__ import annotations
 
 import functools
 import re
+import string
 from collections.abc import Iterator
 
 from stdnum import iban, numdb
 
 from decoy_engine.detection._patterns import _IBAN_RE
-from decoy_engine.detection._validators import _iban_valid
+from decoy_engine.detection._validators import _IBAN_COUNTRIES, _iban_valid
 
 # The longest run of whitespace read between two characters of a number, which bounds the time.
 _MAX_GAP = 30
@@ -42,7 +43,24 @@ def _head(space: str, digit: str) -> str:
 _HEAD = re.compile(_head(r"\s", r"\d"))
 # `_HEAD` for a search over an Arrow array. Arrow's engine reads `\s` and `\d` as ASCII, so the
 # classes name what a Python `str` pattern matches. Every hit of either reading has such a head.
-HEAD_RE2 = _head(r"[\t-\r\x1c-\x20\x{85}\x{a0}\p{Z}]", r"\p{Nd}")
+_SPACE_RE2 = r"[\t-\r\x1c-\x20\x{85}\x{a0}\p{Z}]"
+HEAD_RE2 = _head(_SPACE_RE2, r"\p{Nd}")
+SPACES_RE2 = f"{_SPACE_RE2}+"
+
+
+@functools.cache
+def compact_re2() -> str:
+    """A narrower condition, for a text whose whitespace is taken out: a country that issues
+    IBANs, two digits and eleven more characters. The shortest IBAN has fifteen."""
+    countries = [
+        a + b
+        for a in string.ascii_uppercase
+        for b in string.ascii_uppercase
+        if a + b in _IBAN_COUNTRIES or _country_rule(a + b)
+    ]
+    return rf"(?i:{'|'.join(countries)})\p{{Nd}}{{2}}[A-Za-z0-9]{{11}}"
+
+
 # Turns a (start, end) pair back into a match object.
 _ANY = re.compile(r"(?s).+")
 
