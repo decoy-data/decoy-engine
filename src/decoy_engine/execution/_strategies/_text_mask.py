@@ -72,7 +72,7 @@ _SUB_FLOOR_NOTE = (
 
 
 # One `name=count` pair of `by_detector`; a custom detector id may hold a comma or an equals sign.
-_DETECTOR_COUNT = re.compile(r"(.+?)=(\d+)(?:, |$)")
+_DETECTOR_COUNT = re.compile(r"(.+?)=(\d+)(?:, |\Z)")
 
 
 def text_mask_sub_floor_warning(
