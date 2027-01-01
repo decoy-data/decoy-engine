@@ -179,7 +179,7 @@ def native_date_shapes(
     """The (table, column) entries of ``shapes`` that are native dates or zoned timestamps.
 
     The one producer of that view: ``StrategyContext.native_date_columns`` and the chunked source
-    gate both call it. A declared date column keeps its text output, so ``declared`` leaves it out.
+    gate both call it. A declared date column that writes text is in ``declared`` and left out.
     """
     return {k: v for k, v in shapes.items() if v in TYPED_DATE_SHAPES and k not in declared}
 

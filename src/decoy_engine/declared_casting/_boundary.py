@@ -170,16 +170,19 @@ def declared_integer_columns(plan: Any) -> dict[str, set[str]]:
 
 
 def declared_date_shift_columns(plan: Any) -> frozenset[tuple[str, str]]:
-    """(table, column) of each date_shift column that declares a date parse format.
+    """(table, column) of each date_shift column whose declared text output is its parse format.
 
     These are the columns that may run `date_shift` with no `date_format`: the declared contract
-    parses the cells first and the handler sees dates. They keep their legacy text output.
+    parses the cells first and the handler sees dates, and writes text in the parsed form. A column
+    with an `output_format` is left out: it stays a typed date up to the output boundary, where
+    that format renders it once.
     """
     block = getattr(plan, "declared_casting", None)
     return frozenset(
         (c.table, c.column)
         for c in getattr(block, "columns", None) or ()
         if c.strategy == "date_shift"
+        and contract_model(c).output_format is None
         and date_shift_owns_declared_format(
             nested=False,
             logical_type=contract_model(c).logical_type,
@@ -200,8 +203,8 @@ def plan_column_shapes(plan: Any) -> dict[tuple[str, str], ColumnShape]:
 def plan_native_date_shapes(plan: Any) -> dict[tuple[str, str], ColumnShape]:
     """(table, column) -> the shape of each column a date strategy reads as a native date.
 
-    The one view every route reads. An F06-declared date_shift column is left out, because it keeps
-    its legacy text output, so a caller that read `plan_column_shapes` directly would type it.
+    The one view every route reads. An F06-declared date_shift column without an `output_format`
+    is left out, because it writes text, so a caller that read `plan_column_shapes` would type it.
     """
     return native_date_shapes(plan_column_shapes(plan), declared_date_shift_columns(plan))
 
