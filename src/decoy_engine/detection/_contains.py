@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 
-from decoy_engine.detection._iban_spans import IbanSpans, _at_country_length, _capital_runs
+from decoy_engine.detection._iban_spans import IBAN_SPANS, IbanSpans
 from decoy_engine.detection._patterns import _EMAIL_AT_RE, _EMAIL_LOCAL_RE, _EMAIL_RE
 
 
@@ -48,10 +48,7 @@ def contains_email(text: str) -> bool:
 
 def contains_iban(text: str) -> bool:
     """True when the `iban` detector has a hit in `text`. It stops at the first one."""
-    return (
-        next(_at_country_length(text), None) is not None
-        or next(_capital_runs(text), None) is not None
-    )
+    return IBAN_SPANS.found_in(text)
 
 
 __all__ = ["EMAIL_SPANS", "EmailSpans", "SpanSource", "contains_email", "contains_iban"]
