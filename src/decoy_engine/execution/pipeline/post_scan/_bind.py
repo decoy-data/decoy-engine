@@ -20,6 +20,7 @@ import pyarrow as pa
 from decoy_engine import reasons
 from decoy_engine.config import post_scan_gate_applies
 from decoy_engine.execution._chunked_input import capture_source_facts
+from decoy_engine.execution._chunked_output_sink import decide_output_mode
 from decoy_engine.execution._transforms_gate import transform_bearing_mask_tables
 from decoy_engine.execution.pipeline.post_scan._distribution import refuse_unchecked_distribution
 from decoy_engine.execution.pipeline.post_scan._gate import PostScanGate
@@ -76,8 +77,6 @@ def _collects(ctx: PipelineRunContext) -> bool:
     """Whether the run holds its output: no sink, or a sink that its own consumers (fidelity,
     quarantine, validation) keep from streaming. Decided by the rule that decides the route's
     output mode, so the source spellings are kept exactly when the judge will ask for them."""
-    from decoy_engine.execution._chunked_output_sink import decide_output_mode
-
     mode, _why = decide_output_mode(
         sink=ctx.sink,
         dispatcher_enabled=ctx.chunked_dispatcher_enabled,
