@@ -32,7 +32,17 @@ from decoy_engine.detection._validators import _iban_valid
 # The longest run of whitespace read between two characters of a number, which bounds the time.
 _MAX_GAP = 30
 _GAP = rf"\s{{0,{_MAX_GAP}}}"
-_HEAD = re.compile(_GAP.join(("[A-Za-z]", "[A-Za-z]", r"\d", r"\d")))
+
+
+def _head(space: str, digit: str) -> str:
+    """The pattern of the start of an IBAN: two letters and two digits, spaces allowed between."""
+    return f"{space}{{0,{_MAX_GAP}}}".join(("[A-Za-z]", "[A-Za-z]", digit, digit))
+
+
+_HEAD = re.compile(_head(r"\s", r"\d"))
+# `_HEAD` for a search over an Arrow array. Arrow's engine reads `\s` and `\d` as ASCII, so the
+# classes name what a Python `str` pattern matches. Every hit of either reading has such a head.
+HEAD_RE2 = _head(r"[\t-\r\x1c-\x20\x{85}\x{a0}\p{Z}]", r"\p{Nd}")
 # Turns a (start, end) pair back into a match object.
 _ANY = re.compile(r"(?s).+")
 

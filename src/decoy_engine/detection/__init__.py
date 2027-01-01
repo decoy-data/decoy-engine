@@ -5,7 +5,7 @@ Detection is the base layer shared by the Pre-scan (profiling) and Post-scan
 """
 
 from decoy_engine.detection._clipped_span import ClippedSpan
-from decoy_engine.detection._contains import contains_email, contains_iban
+from decoy_engine.detection._contains import contains_email, contains_iban, count_holding_rows
 from decoy_engine.detection._hint_gated import NAME_HINT_GATED_DETECTORS
 from decoy_engine.detection._identifier_class import IdentifierClass, identifier_class_for
 from decoy_engine.detection._model_status import (
@@ -61,6 +61,7 @@ __all__ = [
     "batches_are_whole",
     "contains_email",
     "contains_iban",
+    "count_holding_rows",
     "domain_for",
     "head_of",
     "identifier_class_for",

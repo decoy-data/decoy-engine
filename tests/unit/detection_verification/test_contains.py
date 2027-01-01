@@ -5,14 +5,17 @@ Values are made up.
 
 from __future__ import annotations
 
+import re
 import time
 
+import pyarrow as pa
+import pyarrow.compute as pc
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from decoy_engine.detection import contains_email, contains_iban
-from decoy_engine.detection._iban_spans import IBAN_SPANS
+from decoy_engine.detection import contains_email, contains_iban, count_holding_rows
+from decoy_engine.detection._iban_spans import HEAD_RE2, IBAN_SPANS
 from decoy_engine.detection._patterns import _EMAIL_RE
 from decoy_engine.detection.detectors import iter_spans
 
@@ -118,3 +121,64 @@ def test_an_iban_of_the_wrong_length_for_its_country_is_still_found() -> None:
     text = f"DE{check:02d}{bban}"
     assert list(IBAN_SPANS.finditer(text))
     assert contains_iban(text)
+
+
+def _per_cell(cells: list[str | None]) -> dict[str, int]:
+    found = {
+        "email": sum(1 for c in cells if c is not None and contains_email(c)),
+        "iban": sum(1 for c in cells if c is not None and contains_iban(c)),
+    }
+    return {kind: rows for kind, rows in found.items() if rows}
+
+
+def _arrays(cells: list[str | None]) -> dict[str, pa.Array | pa.ChunkedArray]:
+    text = pa.array(cells, type=pa.string())
+    return {
+        "string": text,
+        "large_string": pa.array(cells, type=pa.large_string()),
+        "dictionary": text.dictionary_encode(),
+        "chunked": pa.chunked_array([text[: len(cells) // 2], text[len(cells) // 2 :]]),
+        "sliced": pa.array(["a@b.cc", *cells], type=pa.string())[1:],
+    }
+
+
+_CELL = st.one_of(
+    st.none(),
+    st.text(alphabet=_EMAIL_ALPHABET, max_size=40),
+    st.lists(st.sampled_from(_EMAIL_PIECES), max_size=12).map("".join),
+    st.lists(st.sampled_from(_IBAN_PIECES), max_size=6).map("".join),
+    st.sampled_from(
+        [
+            "DE89\u00a03704\u20000044\u30000532013000",
+            "DE89\x1c370400440532013000",
+            "DE\u0668\u0669370400440532013000",
+        ]
+    ),
+)
+
+
+@settings(max_examples=300, deadline=None)
+@given(st.lists(_CELL, max_size=12))
+def test_rows_of_an_array_are_those_of_its_cells(cells: list[str | None]) -> None:
+    for name, values in _arrays(cells).items():
+        assert count_holding_rows(values) == _per_cell(cells), name
+
+
+def test_planted_values_are_counted_in_every_array_type() -> None:
+    cells = ["a@example.test", *_IBANS, "x@y", None, "plain", "a@example.test"]
+    for name, values in _arrays(cells).items():
+        assert count_holding_rows(values) == {"email": 2, "iban": 3}, name
+
+
+def test_a_column_that_is_not_text_holds_none() -> None:
+    assert count_holding_rows(pa.array([1, 2])) == {}
+    assert count_holding_rows(pa.array([None, None])) == {}
+    assert count_holding_rows(pa.array([1, 1]).dictionary_encode()) == {}
+
+
+def test_the_arrow_search_for_an_iban_start_sees_every_space_and_digit() -> None:
+    chars = [chr(c) for c in range(0x110000) if not 0xD800 <= c <= 0xDFFF]
+    spaces = [c for c in chars if re.match(r"\s", c)]
+    digits = [c for c in chars if re.match(r"\d", c)]
+    heads = pa.array([f"DE{c}89" for c in spaces] + [f"DE8{d}" for d in digits])
+    assert pc.all(pc.match_substring_regex(heads, HEAD_RE2)).as_py()

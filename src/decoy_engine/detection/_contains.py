@@ -10,7 +10,11 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 
-from decoy_engine.detection._iban_spans import IBAN_SPANS, IbanSpans
+import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
+
+from decoy_engine.detection._iban_spans import HEAD_RE2, IBAN_SPANS, IbanSpans
 from decoy_engine.detection._patterns import _EMAIL_AT_RE, _EMAIL_LOCAL_RE, _EMAIL_RE
 
 
@@ -51,4 +55,49 @@ def contains_iban(text: str) -> bool:
     return IBAN_SPANS.found_in(text)
 
 
-__all__ = ["EMAIL_SPANS", "EmailSpans", "SpanSource", "contains_email", "contains_iban"]
+# Candidates made into Python text at a time, which bounds the memory they take.
+_SLICE = 50_000
+
+
+def count_holding_rows(values: pa.Array | pa.ChunkedArray) -> dict[str, int]:
+    """The rows of `values` that hold an e-mail address, and those that hold an IBAN.
+
+    `values` is a string, large_string or dictionary-of-text array; any other type holds none.
+    A kind with no row is left out. The counts are those of `contains_email` and `contains_iban`
+    on each cell, found in Arrow where a pattern can answer.
+    """
+    chunks = values.chunks if isinstance(values, pa.ChunkedArray) else [values]
+    rows = {"email": 0, "iban": 0}
+    for chunk in chunks:
+        indices = None
+        if pa.types.is_dictionary(chunk.type):
+            chunk, indices = chunk.dictionary, chunk.indices
+        if not (pa.types.is_string(chunk.type) or pa.types.is_large_string(chunk.type)):
+            continue
+        # Arrow's engine takes linear time, and the e-mail pattern needs nothing it lacks.
+        email = pc.match_substring_regex(chunk, _EMAIL_AT_RE.pattern)
+        for kind, holds in (("email", email), ("iban", _iban_cells(chunk))):
+            per_row = holds if indices is None else holds.take(indices)
+            rows[kind] += pc.sum(per_row).as_py() or 0
+    return {kind: count for kind, count in rows.items() if count}
+
+
+def _iban_cells(text: pa.Array) -> pa.Array:
+    """Which cells of `text` hold an IBAN. Only the cells with an IBAN start are read in Python."""
+    found = np.zeros(len(text), dtype=bool)
+    starts = pc.fill_null(pc.match_substring_regex(text, HEAD_RE2), False)
+    candidates = np.flatnonzero(starts.to_numpy(zero_copy_only=False))
+    for first in range(0, len(candidates), _SLICE):
+        at = candidates[first : first + _SLICE]
+        found[at] = [IBAN_SPANS.found_in(cell) for cell in text.take(pa.array(at)).to_pylist()]
+    return pa.array(found)
+
+
+__all__ = [
+    "EMAIL_SPANS",
+    "EmailSpans",
+    "SpanSource",
+    "contains_email",
+    "contains_iban",
+    "count_holding_rows",
+]

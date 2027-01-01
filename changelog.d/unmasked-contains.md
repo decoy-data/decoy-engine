@@ -4,6 +4,7 @@
 the length of a cell. A long run of characters without a match took the square of its length: one
 cell of some hundred thousand characters could stall a run. The hits do not change.
 
-`decoy_engine.detection` has two new functions, `contains_email(text)` and `contains_iban(text)`.
+`decoy_engine.detection` has three new functions: `contains_email(text)`, `contains_iban(text)` and
+`count_holding_rows(array)`, which counts the rows of a text column that hold each kind.
 The warning codes `warning/unmasked_value_found` and `warning/unmasked_check_incomplete` are registered; no release gives
 either warning yet.

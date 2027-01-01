@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from decoy_engine.config import classify_table_kinds
-from decoy_engine.plan.column_access import ValueOrigins
+from decoy_engine.plan.column_access import ValueOrigins, transform_op_writes
 from decoy_engine.providers_v2 import get_default_registry
 
 
@@ -23,11 +23,11 @@ def passthrough_columns(
         return frozenset()
     origins = ValueOrigins.from_config(config, get_default_registry())
     derived = {
-        op.get("column")
+        column
         for entry in config.get("tables") or ()
         if entry.get("name") == table
         for op in entry.get("transforms") or ()
-        if op.get("op") == "derive"
+        for column in transform_op_writes(op) or ()
     }
     return frozenset(
         column
