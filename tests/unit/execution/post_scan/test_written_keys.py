@@ -18,7 +18,9 @@ import pytest
 from decoy_engine import run_pipeline
 from decoy_engine.config import PipelineConfig, written_keys_admitted
 from decoy_engine.declared_casting import profile_descriptors
+from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution.out_of_core import _runner, _stage
+from decoy_engine.execution.pipeline.post_scan import _written
 from decoy_engine.execution.pipeline.post_scan._gate import PostScanGate
 from decoy_engine.profile import build_lazy_source
 from decoy_engine.validators import _sink as _observers
@@ -82,7 +84,7 @@ def _tables() -> dict[str, pa.Table]:
     return {
         "patients": pa.table(
             {
-                "id": pa.array([f"P{i}" for i in range(PARENTS)]),
+                "id": pa.array([f"pat{i:07d}" for i in range(PARENTS)]),
                 "ssn": pa.array([f"{100000000 + i}" for i in range(PARENTS)]),
                 "name": pa.array([f"n{i}" for i in range(PARENTS)]),
                 "passport": pa.array([f"X{i}" for i in range(PARENTS)]),
@@ -91,16 +93,16 @@ def _tables() -> dict[str, pa.Table]:
         ),
         "visits": pa.table(
             {
-                "id": pa.array([f"V{i}" for i in range(ROWS)]),
-                "patient": pa.array([f"P{i % PARENTS}" for i in range(ROWS)]),
+                "id": pa.array([f"vis{i:07d}" for i in range(ROWS)]),
+                "patient": pa.array([f"pat{i % PARENTS:07d}" for i in range(ROWS)]),
                 "cost": pa.array([float(i) / 3 for i in range(ROWS)]),
                 "seen": pa.array([str(day + dt.timedelta(days=i % 300)) for i in range(ROWS)]),
             }
         ),
         "notes": pa.table(
             {
-                "visit": pa.array([f"V{i % ROWS}" for i in range(ROWS * 2)]),
-                "patient": pa.array([f"P{i % PARENTS}" for i in range(ROWS * 2)]),
+                "visit": pa.array([f"vis{i % ROWS:07d}" for i in range(ROWS * 2)]),
+                "patient": pa.array([f"pat{i % PARENTS:07d}" for i in range(ROWS * 2)]),
                 "text": pa.array([f"t{i}" if i % 5 else None for i in range(ROWS * 2)]),
             }
         ),
@@ -147,8 +149,8 @@ def _config(tmp_path: Path, shape: str) -> dict[str, Any]:
         tables = {
             "patients": pa.table(
                 {
-                    "id": pa.array([f"P{i}" for i in range(ROWS)]),
-                    "boss": pa.array([f"P{i // 7}" if i else None for i in range(ROWS)]),
+                    "id": pa.array([f"pat{i:07d}" for i in range(ROWS)]),
+                    "boss": pa.array([f"pat{i // 7:07d}" if i else None for i in range(ROWS)]),
                 }
             )
         }
@@ -311,7 +313,9 @@ def test_a_job_with_validators_and_a_child_without_rows_is_checked_once(
     config = _config(tmp_path, shape)
     empty = _tables()["notes"].slice(0, 0)
     pq.write_table(empty, tmp_path / "notes.parquet")
-    config["validators"] = [{"type": "row_count", "table": "patients", "min": 1}]
+    config["validators"] = [
+        {"name": "regex_match", "table": "patients", "column": "id", "params": {"pattern": ".+"}}
+    ]
     sink = WrittenSink()
 
     result = _run(config, sink=sink)
@@ -336,6 +340,21 @@ def test_a_full_disk_while_keeping_the_keys_publishes_nothing(
         _run(_config(tmp_path, "fpe-keys"), sink=sink)
 
     assert not sink.committed
+
+
+@pytest.mark.parametrize("shape", ["hash-keys", "fpe-keys"], ids=["out_of_core", "sequential"])
+def test_kept_keys_over_the_temp_disk_budget_publish_nothing(
+    shape: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # one byte: only the gate's own check can trip on it, the route's limit is untouched
+    monkeypatch.setattr(_written, "resolve_temp_disk_budget", lambda root: 1)
+    sink = WrittenSink()
+
+    with pytest.raises(ExecutionError) as caught:
+        _run(_config(tmp_path, shape), sink=sink)
+
+    assert caught.value.code == "out_of_core_temp_disk_exceeded"
+    assert sink.aborted and not sink.committed
 
 
 @pytest.mark.parametrize("override", [None, 0], ids=["default", "override-zero"])

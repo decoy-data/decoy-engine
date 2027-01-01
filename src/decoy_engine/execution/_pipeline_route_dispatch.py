@@ -13,13 +13,14 @@ context (`with_post_scan_detectors`) to the gate `execute_route` binds.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Mapping
 from contextlib import nullcontext
 from dataclasses import asdict, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from decoy_engine import reasons
-from decoy_engine.config import post_scan_sink_kind, post_scan_sink_refusal
+from decoy_engine.config import post_scan_sink_kind, post_scan_sink_refusal, written_keys_admitted
 from decoy_engine.declared_casting._boundary import open_cast_run
 from decoy_engine.execution import _pipeline_route_exec as _route_exec
 from decoy_engine.execution import _pipeline_sources as _psrc
@@ -38,6 +39,7 @@ from decoy_engine.validators import (
 if TYPE_CHECKING:
     from decoy_engine.execution._adapter import ExecutionResult
     from decoy_engine.execution._pipeline_context import PipelineRunContext, RouteDecision
+    from decoy_engine.execution.pipeline.post_scan import PostScanGate
     from decoy_engine.progress import ProgressChannel
 
 __all__ = [
@@ -111,6 +113,20 @@ def deliver_resident_outputs(sink: object, result: ExecutionResult) -> None:
         adapter.write(name, table)
 
 
+def _checks_written_keys(
+    ctx: PipelineRunContext, decision: RouteDecision, gate: PostScanGate
+) -> bool:
+    """The sink asks for the written keys to be checked, and this job and route allow it."""
+    return (
+        gate.required
+        and not gate.deferred
+        and getattr(ctx.sink, "gate_checks_written_keys", False) is True
+        and ctx.has_mask_table
+        and decision.route in ("sequential", "out_of_core")
+        and written_keys_admitted(ctx.config, ctx.caller_sources)
+    )
+
+
 def execute_route(
     ctx: PipelineRunContext, decision: RouteDecision, refusals: dict[Any, Any]
 ) -> ExecutionResult:
@@ -136,6 +152,12 @@ def execute_route(
             if observed is not ctx.sink:
                 ctx.publish.sink = observed
                 ctx = replace(ctx, sink=observed)
+        if _checks_written_keys(ctx, decision, gate):
+            # Observed last, so the keys kept are the ones the sink received. Reorder stays off:
+            # the join the resident run uses is the one shown to give the same bytes.
+            observed = observe_sink(ctx.sink, cast("Any", gate.watch_writes()))
+            ctx.publish.sink = observed
+            ctx = replace(ctx, sink=observed, out_of_core_reorder_threshold_rows=sys.maxsize)
         # Before any sink write or route read: a callable sink delivers on `write`. The run
         # context and the gate's snapshot have already read source metadata.
         refusal = post_scan_sink_refusal(

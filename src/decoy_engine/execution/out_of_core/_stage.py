@@ -94,6 +94,10 @@ class MaskedKeyStager:
             self._writer.close()
             raise
 
+    @property
+    def columns(self) -> list[str]:
+        return list(self._columns)
+
     def add(self, rewritten: pa.RecordBatch, reconciled: pa.RecordBatch) -> None:
         if self._track_observed:
             for col in self._columns:

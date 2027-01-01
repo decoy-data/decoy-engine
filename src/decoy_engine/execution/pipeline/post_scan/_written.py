@@ -1,0 +1,102 @@
+"""The key columns of what a run writes, kept so the post-scan gate can judge them when it
+cannot read the sink back.
+
+The run's sink is observed (`validators._sink.observe_sink`) and each table's declared key
+columns are copied, as they are written, into a narrow scratch file through the engine's one
+key stager. A table counts only once its write and its file's footer have both succeeded, so a
+table that is missing here blocks at the gate and is never taken as checked."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pyarrow as pa
+
+from decoy_engine import fileaccess
+from decoy_engine.execution.out_of_core import (
+    MaskedKeyStager,
+    check_temp_disk_budget,
+    resolve_temp_disk_budget,
+)
+from decoy_engine.verification.postmask import from_lazy
+
+if TYPE_CHECKING:
+    from decoy_engine.profile import LazySource
+    from decoy_engine.verification.postmask import TableBatches
+
+
+def key_stager(
+    path: Path, table: pa.Table | pa.Schema, columns: tuple[str, ...]
+) -> MaskedKeyStager:
+    """A stager for the `columns` that `table` (or its schema) holds."""
+    schema = table if isinstance(table, pa.Schema) else table.schema
+    kept = [c for c in dict.fromkeys(columns) if c in schema.names]
+    fixed = pa.schema([schema.field(c) for c in kept])
+    return MaskedKeyStager(path, columns=tuple(kept), fixed_schema=fixed)
+
+
+def staged_copy(path: Path, table: pa.Table, columns: tuple[str, ...]) -> LazySource:
+    """`columns` of `table` copied to a narrow scratch file: 0600, under the engine-issued
+    scratch root, read back through the stager's own scratch reader."""
+    stager = key_stager(path, table, columns)
+    try:
+        for batch in table.select(stager.columns).to_batches():
+            stager.add(batch, batch)
+    finally:
+        stager.close()
+    return stager.source()
+
+
+class WrittenKeys:
+    """A sink observer. `wanted` is each key table's key columns; `scratch` makes a private
+    directory on first use."""
+
+    def __init__(self, wanted: Mapping[str, tuple[str, ...]], scratch: Callable[[], Path]) -> None:
+        self._wanted, self._scratch = wanted, scratch
+        self._root: Path | None = None
+        # The same temp-disk limit the out_of_core route holds its own scratch to.
+        self._disk_limit = resolve_temp_disk_budget(fileaccess.scratch_root())
+        self._open: dict[str, MaskedKeyStager] = {}
+        self._done: dict[str, MaskedKeyStager] = {}
+
+    def observe_written(self, table: str, data: pa.Table) -> None:
+        if table in self._wanted:
+            self._stager(table, data.schema)  # a table with no rows has no batch to open it
+            for batch in data.to_batches():
+                self._keep(table, batch)
+
+    def observe_published(self, table: str, batch: pa.RecordBatch) -> None:
+        if table in self._wanted:
+            self._keep(table, batch)
+
+    def observe_written_end(self, table: str, schema: pa.Schema) -> None:
+        """The write of `table` succeeded: close its file, then count it."""
+        if table in self._wanted:
+            stager = self._stager(table, schema)
+            stager.close()
+            if self._disk_limit is not None and self._root is not None:
+                check_temp_disk_budget(self._root, max_bytes=self._disk_limit)
+            self._done[table] = self._open.pop(table)
+
+    def observe_written_done(self, table: str) -> None:
+        """As `observe_written_end`, after a whole-table `write`."""
+        if table in self._open:
+            self.observe_written_end(table, pa.schema([]))
+
+    def _keep(self, table: str, batch: pa.RecordBatch) -> None:
+        stager = self._stager(table, batch.schema)
+        keys = batch.select(stager.columns)  # the stager reads by position in its own schema
+        stager.add(keys, keys)
+
+    def views(self) -> dict[str, TableBatches]:
+        return {table: from_lazy(table, s.source()) for table, s in self._done.items()}
+
+    def _stager(self, table: str, schema: pa.Schema) -> MaskedKeyStager:
+        if (stager := self._open.get(table)) is None:
+            if self._root is None:
+                self._root = self._scratch()
+            path = self._root / f"w{len(self._done) + len(self._open):04d}.parquet"
+            stager = self._open[table] = key_stager(path, schema, self._wanted[table])
+        return stager

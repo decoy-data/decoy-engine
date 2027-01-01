@@ -54,6 +54,8 @@ class _ObservedSink:
     def write(self, table: str, data: pa.Table) -> None:
         self._session.observe_written(table, data)
         self._inner.write(table, data)
+        if (done := getattr(self._session, "observe_written_done", None)) is not None:
+            done(table)
 
     def commit(self) -> object:
         return self._inner.commit()
