@@ -22,7 +22,8 @@ from collections.abc import Callable
 
 import pandas as pd
 
-from decoy_engine.detection._iban_spans import IBAN_SPANS, IbanSpans
+from decoy_engine.detection._contains import EMAIL_SPANS, SpanSource
+from decoy_engine.detection._iban_spans import IBAN_SPANS
 from decoy_engine.detection._identifier_class import (
     IdentifierClass,
     built_in_detector,
@@ -83,9 +84,8 @@ from decoy_engine.detection.types import CustomDetectorSpec, DetectorMatch
 
 # ── name-hint patterns (case-insensitive, matched against the column name) ──
 #
-# Detection sprint (V1): expanded with US English abbreviation forms drawn
-# from real-world health, fintech, and payroll headers. Cross-cultural variants
-# (Spanish / French / German / etc.) are V1.5; one locale keeps false positives predictable.
+# US English abbreviation forms from health, fintech and payroll headers. One locale keeps
+# false positives predictable; other languages come later.
 
 
 def _hint(terms: list[str]) -> re.Pattern[str]:
@@ -836,8 +836,8 @@ _STREET_ADDRESS_RE = re.compile(
 # pass them via the `custom` kwarg with a tighter pattern.
 # `street_address` is the exception that proves the rule: the house-number
 # + USPS-suffix anchor makes it unambiguous without a column-name signal.
-_SPAN_DETECTORS: dict[str, tuple[re.Pattern[str] | IbanSpans, Callable[[str], bool] | None]] = {
-    "email": (_EMAIL_RE, None),
+_SPAN_DETECTORS: dict[str, tuple[SpanSource, Callable[[str], bool] | None]] = {
+    "email": (EMAIL_SPANS, None),  # the hits of `_EMAIL_RE`, in linear time
     "ssn": (_SSN_RE, None),
     "us_phone": (_US_PHONE_RE, None),
     "us_zip": (_US_ZIP_RE, None),

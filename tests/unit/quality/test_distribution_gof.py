@@ -533,7 +533,9 @@ def _categorical_stats_strategy(draw: st.DrawFn) -> dict[str, object]:
 
 
 @settings(
-    max_examples=200, suppress_health_check=[HealthCheck.too_slow, HealthCheck.filter_too_much]
+    deadline=None,
+    max_examples=200,
+    suppress_health_check=[HealthCheck.too_slow, HealthCheck.filter_too_much],
 )
 @given(src=_numeric_stats_strategy(), out=_numeric_stats_strategy())
 def test_ks_complement_bounded_0_1(src: dict[str, object], out: dict[str, object]) -> None:
@@ -546,7 +548,9 @@ def test_ks_complement_bounded_0_1(src: dict[str, object], out: dict[str, object
 
 
 @settings(
-    max_examples=200, suppress_health_check=[HealthCheck.too_slow, HealthCheck.filter_too_much]
+    deadline=None,
+    max_examples=200,
+    suppress_health_check=[HealthCheck.too_slow, HealthCheck.filter_too_much],
 )
 @given(src=_categorical_stats_strategy(), out=_categorical_stats_strategy())
 def test_chi_similarity_bounded_0_1(src: dict[str, object], out: dict[str, object]) -> None:

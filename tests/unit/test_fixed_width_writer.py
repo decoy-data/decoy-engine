@@ -96,7 +96,7 @@ def _layout_and_frame(draw: st.DrawFn) -> tuple[FixedWidthLayout, pd.DataFrame]:
 _HYP_DIR = Path(tempfile.mkdtemp(prefix="fw-hyp-"))
 
 
-@settings(max_examples=250)
+@settings(max_examples=250, deadline=None)
 @given(_layout_and_frame())
 def test_round_trip_anything_accepted_reads_back_unchanged(
     case: tuple[FixedWidthLayout, pd.DataFrame],

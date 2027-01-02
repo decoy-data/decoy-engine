@@ -298,7 +298,37 @@ def declared_provider_config_items(
     the provider config. The plan compiler and every config-side gate read this one projection,
     so a route that has only the config sees what the compiled plan sees."""
     raw = column_entry.get("provider_config", {})
-    items = list(raw.items()) if isinstance(raw, dict) else []
+    items = dict(raw) if isinstance(raw, dict) else {}
     if strategy == "bucketize" and column_entry.get("logical_type") == "integer":
-        items.append(("declared_integer_output", True))
-    return tuple(sorted(items))
+        items["declared_integer_output"] = True
+    return tuple(sorted(items.items()))
+
+
+# The types whose cast gives one Arrow type on every chunk. A decimal or a currency rebuilds its
+# precision per chunk (`chunk_stability`), so it stays resident.
+# Tuples, not sets: the config is raw here and a value need not be hashable.
+ONE_TYPE = ("string", "integer", "date")
+# The `error_policy` values that keep every row: the default, `fail` and `null`.
+_KEEPS_ROWS = (None, "fail", "null")
+
+
+def declared_needs_resident(config: Mapping[str, Any]) -> bool:
+    """Whether some declared column keeps the run's output resident.
+
+    A sink stages every chunk and commits once, at the end of the run, so a value that fails on a
+    late row publishes nothing, and `error_policy: null` counts the same in any split. What still
+    needs the whole output: quarantine, which removes rows and seals them; an ``output_format``,
+    which renders after masking; and a type that is not one Arrow type on every chunk. Reads the
+    config alone, and admits only the values it names."""
+    for table in config.get("tables") or ():
+        columns = table.get("columns") if isinstance(table, Mapping) else None
+        for column in columns or ():
+            if not isinstance(column, Mapping) or column.get("logical_type") is None:
+                continue
+            if (
+                column["logical_type"] not in ONE_TYPE
+                or column.get("error_policy") not in _KEEPS_ROWS
+                or column.get("output_format") is not None
+            ):
+                return True
+    return False

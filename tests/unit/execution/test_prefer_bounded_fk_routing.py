@@ -27,6 +27,7 @@ import pytest
 
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._pipeline_routing import (
+    SourceReach,
     _has_cross_table_fk_cycle,
     _sequential_eligible,
     decide_execution_route,
@@ -142,6 +143,9 @@ class TestT2CyclicJobIsNotRegressed:
         assert _route(graph=_cyclic(), out_of_core_compatible=True, **fit)[0] == "full_frame"
 
 
+_LOADER: dict[str, Any] = {"reach": SourceReach(loader=True)}  # refused outside the memory rule
+
+
 class TestT3NonBoundedJobsStillRejectWhenTheyDoNotFit:
     @pytest.mark.parametrize("fits", [False, None])
     def test_large_cyclic_job_rejects(self, fits: bool | None) -> None:
@@ -151,18 +155,24 @@ class TestT3NonBoundedJobsStillRejectWhenTheyDoNotFit:
                 out_of_core_compatible=False,
                 largest_table_rows=50_000_000,
                 full_frame_fits_estimate=fits,
+                **_LOADER,
             )
         assert exc.value.code == "fk_full_frame_oom_risk_rejected"
 
     def test_cyclic_job_rejects_even_when_tiny_if_it_does_not_fit(self) -> None:
         # Rejection needs "does not fit and no probe recovery", not "large".
         with pytest.raises(ExecutionError) as exc:
-            _route(graph=_cyclic(), out_of_core_compatible=False, full_frame_fits_estimate=False)
+            _route(
+                graph=_cyclic(),
+                out_of_core_compatible=False,
+                full_frame_fits_estimate=False,
+                **_LOADER,
+            )
         assert exc.value.code == "fk_full_frame_oom_risk_rejected"
 
     def test_sequential_ineligible_job_rejects_when_it_does_not_fit(self) -> None:
         with pytest.raises(ExecutionError) as exc:
-            _route(fidelity_report=True, full_frame_fits_estimate=False)
+            _route(fidelity_report=True, full_frame_fits_estimate=False, **_LOADER)
         assert exc.value.code == "fk_full_frame_oom_risk_rejected"
 
     def test_sequential_ineligible_job_stays_full_frame_on_a_fit(self) -> None:
@@ -242,7 +252,12 @@ class TestT4RouteUnchangedClasses:
     def test_lazy_transform_rule_is_untouched(self) -> None:
         assert _route(lazy_transform_bearing=True) == _BOUNDED_SEQ
         with pytest.raises(ExecutionError) as exc:
-            _route(lazy_transform_bearing=True, graph=_cyclic(), out_of_core_compatible=False)
+            _route(
+                lazy_transform_bearing=True,
+                graph=_cyclic(),
+                out_of_core_compatible=False,
+                **_LOADER,
+            )
         assert exc.value.code == "fk_full_frame_oom_risk_rejected"
 
 
@@ -304,6 +319,7 @@ class TestT6ProbePathGatedIdentically:
             _route(
                 graph=_cyclic(),
                 out_of_core_compatible=False,
+                **_LOADER,
                 full_frame_fits_estimate=False,
                 probe_recovers_full_frame=None,
             )

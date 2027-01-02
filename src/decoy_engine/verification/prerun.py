@@ -26,15 +26,20 @@ _LOG = logging.getLogger(__name__)
 
 
 def check_unmasked_columns(
-    config: Mapping[str, Any], core: Mapping[str, Any], *, report_only: bool = False
+    config: Mapping[str, Any],
+    core: Mapping[str, Any],
+    *,
+    report_only: bool = False,
+    registry: Any = None,
 ) -> PreScanVerdict:
     """Which sensitive source columns does `config` leave unmasked. See `evaluate_pre_scan`.
 
     `config` is a validated config dict and `core` a `scan-set/v1` core of its mask sources.
-    With `report_only` the verdict never blocks, and a check that raises gives `not_run`.
+    With `report_only` the verdict never blocks, and a check that raises gives `not_run`. `registry` is
+    the run's provider registry (the default one when omitted).
     """
     try:
-        origins = ValueOrigins.from_config(config, get_default_registry())
+        origins = ValueOrigins.from_config(config, registry or get_default_registry())
 
         def masked_rows(table: str, column: str, kind: PreScanKind | None) -> MaskedRows:
             asked = None if kind is None else (kind.detector_id, kind.source)

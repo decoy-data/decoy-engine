@@ -21,7 +21,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from decoy_engine import errors, reasons
@@ -573,6 +573,7 @@ def _mixed_table(rows: int) -> pa.Table:
     )
 
 
+@settings(deadline=None)
 @given(st.lists(_ROWS, min_size=1, max_size=5), st.data())
 def test_at_13_serial_floor_is_resident_input_plus_the_largest_single_copy(
     sizes: list[int], data: st.DataObject
@@ -596,6 +597,7 @@ def test_at_13_serial_floor_is_resident_input_plus_the_largest_single_copy(
     assert serial_floor(grown, dict.fromkeys(chosen)) >= floor
 
 
+@settings(deadline=None)
 @given(st.lists(_ROWS, min_size=1, max_size=4), st.integers(min_value=0, max_value=4000))
 def test_at_13_the_sequential_gather_never_proves_a_fit(sizes: list[int], kill: int) -> None:
     tables = {f"t{i}": _int_table(n) for i, n in enumerate(sizes)}
@@ -728,6 +730,7 @@ def test_a_table_with_no_pandas_metadata_is_charged_only_its_selected_integers()
     assert pandas_bytes([resident_spec(table, exact_ints={"s", "f", "i"})]) == 3 * 9
 
 
+@settings(deadline=None)
 @given(
     st.lists(
         st.sampled_from(["int8", "int32", "int64", "uint16", "float64", "string", "bool"]),

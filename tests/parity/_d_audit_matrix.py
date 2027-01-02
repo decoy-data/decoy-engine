@@ -109,8 +109,8 @@ def _ooc_payload(strategy: str) -> str:
         return DEDICATED_PYTHON  # the handler's own cascade, per batch
     if strategy in (
         _compat._INITIAL_SUPPORTED_STRATEGIES
-        | _compat._GROUP_B_SUPPORTED_STRATEGIES
-        | _compat._GROUP_C_SUPPORTED_STRATEGIES
+        | _compat.GROUP_B_STRATEGIES
+        | _compat.GROUP_C_STRATEGIES
     ):
         # hash (initial), all of Group B (fpe/text_redact/categorical, `_mask_group_b` byte-parity),
         # and bucket_perturb (Group (c) conditional kernel) -- each a proven out-of-core kernel.

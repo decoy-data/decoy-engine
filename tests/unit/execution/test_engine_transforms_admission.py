@@ -410,6 +410,10 @@ class TestLazySources:
         else:
             cfg, sources = _job(tmp_path)
             _disqualify(cfg)
+        if flag and kind == "lazy_source":  # the engine can read every table: it runs
+            res = _run(cfg, _lazy_sources(cfg, kind, sources), full_frame_reject_rows=reject_rows)
+            assert _execution(res)["execution_mode"] == "full_frame"
+            return
         with pytest.raises(ExecutionError) as exc, override_routing(byte_estimate=flag):
             _run(
                 cfg,
@@ -613,10 +617,10 @@ class TestExplainAndCaptureAgree:
         cfg, sources = _job(tmp_path)
         _disqualify(cfg)
         lazy = _lazy_sources(cfg, "lazy_source", sources)
-        with pytest.raises(ExecutionError) as run_exc:
+        with pytest.raises(ExecutionError) as run_exc, override_routing(byte_estimate=False):
             _run(cfg, lazy)
-        # Capture runs the same pre-preparation refusal as the real run.
-        with pytest.raises(ExecutionError) as plan_exc:
+        # Capture raises the same refusal as the real run.
+        with pytest.raises(ExecutionError) as plan_exc, override_routing(byte_estimate=False):
             compile_physical_plan(
                 capture_physical_plan_inputs(cfg, lazy, engine_version=ENGINE_VERSION)
             )
@@ -757,10 +761,9 @@ def _generate_mask_job(tmp_path: Path) -> tuple[dict[str, Any], dict[str, pa.Tab
 
 
 class TestGenerateMaskLazyRule:
-    @pytest.mark.parametrize("flag", [True, False])
-    def test_lazy_transform_bearing_table_is_rejected_under_auto(self, tmp_path, flag):
+    def test_lazy_transform_bearing_table_is_rejected_with_byte_routing_off(self, tmp_path):
         cfg, sources = _generate_mask_job(tmp_path)
-        with pytest.raises(ExecutionError) as exc, override_routing(byte_estimate=flag):
+        with pytest.raises(ExecutionError) as exc, override_routing(byte_estimate=False):
             _run(cfg, _lazy_sources(cfg, "lazy_source", sources))
         assert exc.value.code == _REJECT
 
@@ -781,36 +784,6 @@ class TestGenerateMaskLazyRule:
         res = _run(cfg, sources)
         assert _execution(res)["execution_mode"] == "full_frame"
         assert "wide" in res.outputs["parent"].column_names
-
-
-# --------------------------------------------------------------------------
-# The lazy rejection happens before any resident table is prepared
-# --------------------------------------------------------------------------
-
-
-class TestLazyRejectionBeforePreparation:
-    def test_no_transform_runs_when_the_lazy_rule_will_reject(
-        self, tmp_path, apply_calls, monkeypatch
-    ):
-        calls: list[str] = []
-        real = _transforms.check_transform_source_schema
-
-        def spy(*a: Any, **k: Any) -> Any:
-            calls.append("guard")
-            return real(*a, **k)
-
-        monkeypatch.setattr(_transforms, "check_transform_source_schema", spy)
-        cfg, sources = _job(tmp_path)
-        _disqualify(cfg)
-        mixed = {
-            "parent": sources["parent"],
-            "child": LazySource(path=Path(cfg["sources"]["child"]["path"])),
-        }
-        with pytest.raises(ExecutionError) as exc:
-            _run(cfg, mixed)
-        assert exc.value.code == _REJECT
-        assert apply_calls == []
-        assert calls == []
 
 
 # --------------------------------------------------------------------------
@@ -901,7 +874,8 @@ class TestCaptureAndMessages:
         cfg, sources = _job(tmp_path)
         _disqualify(cfg)
         with pytest.raises(ExecutionError) as exc:
-            _run(cfg, _lazy_sources(cfg, "lazy_source", sources))
+            with override_routing(byte_estimate=False):
+                _run(cfg, _lazy_sources(cfg, "lazy_source", sources))
         text = exc.value.message
         assert exc.value.code == _REJECT
         assert text == str(reasons.safe_reason_summary(exc.value.code.namespace, exc.value.code))

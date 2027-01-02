@@ -43,7 +43,7 @@ import pytest
 
 from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._pipeline import run_pipeline
-from decoy_engine.execution._pipeline_routing import decide_execution_route
+from decoy_engine.execution._pipeline_routing import SourceReach, decide_execution_route
 from decoy_engine.execution._pipeline_routing_signals import byte_estimate_full_frame_fits
 from decoy_engine.profile._types import ColumnProfile, TableProfile
 from decoy_engine.relationships._graph import OrphanPolicy, RelationshipEdge, RelationshipGraph
@@ -446,6 +446,7 @@ class TestFlagOnByteEstimateRouting:
                 out_of_core_compatible=False,
                 largest_table_rows=10,  # far below the legacy reject threshold
                 full_frame_reject_rows=_FULL_FRAME_REJECT_DEFAULT,
+                reach=SourceReach(loader=True),
                 use_byte_estimate_routing=True,
                 full_frame_fits_estimate=False,
             )
@@ -466,6 +467,7 @@ class TestFlagOnByteEstimateRouting:
                 out_of_core_compatible=False,
                 largest_table_rows=10,
                 full_frame_reject_rows=_FULL_FRAME_REJECT_DEFAULT,
+                reach=SourceReach(loader=True),
                 use_byte_estimate_routing=True,
                 full_frame_fits_estimate=False,
             )

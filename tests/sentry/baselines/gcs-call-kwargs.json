@@ -23,9 +23,6 @@
     "decoy_engine/context.py::make_key_resolver::open::2": {
       "reason": "vault OpaqueBox.open (decoy_engine._opaque), not a GCS Blob"
     },
-    "decoy_engine/declared_casting/_eligibility.py::relationship_endpoints::update::0": {
-      "reason": "set.update on a local set of names"
-    },
     "decoy_engine/declared_casting/_quarantine_local.py::LocalProtectedQuarantineSink._append_chunk::update::0": {
       "reason": "hashlib sha256 digest update"
     },

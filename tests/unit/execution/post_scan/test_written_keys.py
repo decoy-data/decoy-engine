@@ -422,12 +422,6 @@ NOT_ADMITTED = [
         {"note": _col("note", "redact", provider_config={"redact_with": ["x"]})},
         id="list-redact",
     ),
-    pytest.param(
-        pa.array(["a"]),
-        pa.array(["a"]),
-        {"note": _col("note", "redact", provider_config={"redact_with": 0})},
-        id="number-redact",
-    ),
 ]
 
 

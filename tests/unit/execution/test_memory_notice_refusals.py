@@ -110,21 +110,23 @@ def _measure_over(monkeypatch: pytest.MonkeyPatch, peak: int) -> None:
 
 
 @pytest.mark.parametrize("entry", ["run", "physical_plan"])
-def test_a_measured_peak_over_the_limit_refuses_both_entries(
+def test_a_measured_peak_over_the_limit_is_held_by_both_entries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entry: str
 ) -> None:
     config, sources = _linked(tmp_path, cycle=False)
     _ceiling(monkeypatch, 2 * GIB)
     _measure_over(monkeypatch, 10 * GIB)
     kwargs: dict[str, Any] = {"fidelity_report": True, "out_of_core_budget_bytes": _BUDGET}
-    with pytest.raises(ExecutionError) as refused:
-        if entry == "run":
-            run_pipeline(config, sources, engine_version=__version__, **kwargs)
-        else:
-            compile_physical_plan(
-                capture_physical_plan_inputs(config, sources, engine_version=__version__, **kwargs)
-            )
-    assert refused.value.code == _REFUSED
+    # Both entries hold the job whole: only a single input over the limit refuses it.
+    if entry == "run":
+        result = run_pipeline(config, sources, engine_version=__version__, **kwargs)
+        assert result.quality_metrics["execution"]["execution_mode"] == "full_frame"
+        assert "memory_notice" in result.quality_metrics
+    else:
+        plan = compile_physical_plan(
+            capture_physical_plan_inputs(config, sources, engine_version=__version__, **kwargs)
+        )
+        assert {t.driver.value for t in plan.tables} == {"full_frame"}
 
 
 @pytest.mark.parametrize("always", [False, True], ids=["over_threshold", "forced"])

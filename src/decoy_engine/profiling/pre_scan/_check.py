@@ -215,14 +215,20 @@ def _output_names(table: Mapping[str, Any], scan: Mapping[str, Any]) -> frozense
     return frozenset(name for name, _ in final_bindings(source, ops))
 
 
+def _model_hits(field: Mapping[str, Any], detectors: tuple[str, ...]) -> list[Mapping[str, Any]]:
+    """The model hits that count: a `high` one of a detector this scan asked for."""
+    return [
+        hit
+        for hit in field.get("model_hits") or ()
+        if hit.get("band") == _HIGH and hit.get("source") in detectors
+    ]
+
+
 def _flag_sources(field: Mapping[str, Any], detectors: tuple[str, ...]) -> tuple[str, ...]:
-    found: set[str] = set()
+    # A regex candidate counts even where no detector is named for it.
+    found = {str(hit["source"]) for hit in _model_hits(field, detectors)}
     if field.get("pii_candidate") is True:
         found.add("regex")
-    for hit in field.get("model_hits") or ():
-        source = hit.get("source")
-        if hit.get("band") == _HIGH and source in detectors:
-            found.add(str(source))
     return tuple(sorted(found))
 
 
@@ -232,15 +238,16 @@ def _kinds(field: Mapping[str, Any], detectors: tuple[str, ...]) -> tuple[PreSca
     found: list[PreScanKind] = []
     if field.get("pii_candidate") is True:
         found += [PreScanKind(str(d), "regex") for d in field.get("detector_hits") or ()]
-    for hit in field.get("model_hits") or ():
-        source = hit.get("source")
-        if hit.get("band") == _HIGH and source in detectors:
-            model = hit.get("model") or {}
-            found.append(
-                PreScanKind(
-                    str(hit.get("detector_id")), str(source), model.get("id"), model.get("version")
-                )
+    for hit in _model_hits(field, detectors):
+        model = hit.get("model") or {}
+        found.append(
+            PreScanKind(
+                str(hit.get("detector_id")),
+                str(hit["source"]),
+                model.get("id"),
+                model.get("version"),
             )
+        )
     return tuple(dict.fromkeys(found))
 
 

@@ -405,9 +405,9 @@ def _no_ceiling(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     "admission",
     [
         None,
-        (True, False, True, None, False),  # admitted: out-of-core takes it
-        (True, True, True, None, False),  # cyclic
-        (False, False, True, None, False),  # not sequential eligible
+        (True, False, True, None, False, "pure_mask_fk"),  # admitted: out-of-core takes it
+        (True, True, True, None, False, "pure_mask_fk"),  # cyclic
+        (False, False, True, None, False, "generate_plus_mask"),  # not sequential eligible
     ],
     ids=["none", "admitted", "cyclic", "ineligible"],
 )
@@ -431,7 +431,7 @@ def test_at_6_a_sequential_only_job_asks_for_the_ceiling(
 
     asked = _no_ceiling(monkeypatch)
     sources = _parquet_sources(tmp_path)
-    admission = routing.BoundedAdmission(True, False, True, None, True)
+    admission = routing.BoundedAdmission(True, False, True, None, True, "pure_mask_fk")
     sf.check_before_whole_read(sources, frozenset(sources), admission, budget_bytes=None)
     assert asked == ["asked"]
 
@@ -449,7 +449,7 @@ def test_at_6b_a_sequential_only_job_with_no_known_floor_never_asks(
         "csv": CsvLazySource.from_descriptor(descriptor, table="csv"),
         "missing": LazySource(tmp_path / "absent.parquet"),
     }
-    admission = routing.BoundedAdmission(True, False, True, None, True)
+    admission = routing.BoundedAdmission(True, False, True, None, True, "pure_mask_fk")
     sf.check_before_whole_read(sources, frozenset(sources), admission, budget_bytes=None)
     assert asked == []
 

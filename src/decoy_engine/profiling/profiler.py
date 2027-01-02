@@ -430,9 +430,11 @@ def _sampled(
     if strategy == "full" or cap is None or not 0 < cap < len(df):
         return df, text, {}
     whole = whole_columns(df)
-    df = df.sample(n=cap, random_state=42).reset_index(drop=True)
+    positions = pd.Series(range(len(df)))
+    taken = positions.head(cap) if strategy == "head" else positions.sample(n=cap, random_state=42)
+    df = df.iloc[taken].reset_index(drop=True)
     if text is not None:
-        text = text.sample(n=cap, random_state=42).reset_index(drop=True)
+        text = text.iloc[taken].reset_index(drop=True)
     return df, text, whole
 
 

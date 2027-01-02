@@ -1,21 +1,16 @@
 """The one place that decides whether a source cell and an output cell are the same value.
+Every post-mask reader asks `identity_facts` and `distinct_values`; none compares or counts cells
+on its own (`tests/sentry/post_scan/test_cell_identity_choke_point.py`). Cells are compared as
+the caller holds them, before any Arrow conversion.
 
-Every post-mask reader (the batch facts, the frame runner, the standalone residual and policy
-checks) asks `identity_facts` and `distinct_values`; none compares or counts cells on its own
-(`tests/sentry/post_scan/test_cell_identity_choke_point.py`). The comparison runs on the cells
-as the caller holds them, before any Arrow conversion, so sets and absent struct fields stay as is.
-
-Per row (`_verdict`): unbox; refuse a NumPy record, a cycle or an unhashable unknown object at
-any depth, on every cell, before any shortcut; then both null, one null, text against non-text
-(SAME only for a listed export spelling, `_spelled`), and otherwise the value forms (`_form`)
-matched recursively. Numbers compare at their exact value, so no binary64 rounding, decimal
-context or int-to-str limit enters a verdict. Pattern: datacompy's `columns_equal`.
+Per row (`_verdict`): unbox, refuse what cannot be compared, then nulls, text against non-text
+(`_spelled`), else value forms (`_form`), numbers at their exact value, as datacompy does.
 """
 
 from __future__ import annotations
 
 import importlib
-from collections.abc import Callable, Hashable, Iterator
+from collections.abc import Callable, Hashable, Iterable, Iterator
 from dataclasses import dataclass
 from decimal import Decimal
 from fractions import Fraction
@@ -279,14 +274,19 @@ def _leaf(value: object) -> object:
     return value
 
 
+def repeats(out: Iterable[object], written: Iterable[object]) -> np.ndarray:
+    """The rows whose output cell is the text the source was written as: unchanged."""
+    same = (isinstance(o, str) and o == w for o, w in zip(out, written, strict=True))
+    return np.fromiter(same, dtype=bool)
+
+
 def _top(value: object) -> tuple[object, object, bool]:
-    """A cell's form, its unboxed value, and whether it is text (a str or top-level bytes)."""
+    """A cell's form, its unboxed value, and whether it is text (str or top-level bytes)."""
     raw = unboxed(value)
     return _form(raw, set()), raw, isinstance(raw, _TEXT)
 
 
-def _verdict(x: object, y: object) -> int:
-    # Both cells are formed first, so a record or cycle on either side always refuses the column.
+def _verdict(x: object, y: object) -> int:  # both formed first: either can refuse
     fx, rx, tx = _top(x)
     fy, ry, ty = _top(y)
     if fx is NULL or fy is NULL:

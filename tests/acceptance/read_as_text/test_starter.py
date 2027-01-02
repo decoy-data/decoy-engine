@@ -163,6 +163,7 @@ def test_a_decimal_key_gets_no_line_and_its_note_is_true(scale: int, tmp_path: P
 
 NAMING_AGE: dict[str, dict[str, Any]] = {
     "when": {"columns": [{"when": "age == 42"}, {}]},
+    "qualified-when": {"columns": [{"when": "source.age == 42"}, {}]},
     "filter": {"transforms": [{"op": "filter", "expression": "age > 3"}]},
     "derive": {"transforms": [{"op": "derive", "column": "next", "expression": "age + 1"}]},
 }
@@ -192,6 +193,19 @@ def test_a_column_that_a_condition_names_gets_no_new_line(named_in: str, tmp_pat
     facts = source_facts_of(_lazy(reviewed.config["sources"]))
     run_config_only_checks(reviewed.config, sources=facts)
     assert apply_review(reviewed, []).config == reviewed.config
+
+
+@pytest.mark.parametrize("when", ["age == '42'", "source.age == '42'", "age in ['4', '42']"])
+def test_a_condition_on_a_text_literal_keeps_the_line_for_its_column(
+    when: str, tmp_path: Path
+) -> None:
+    """The condition compares text, so the column must be read as text or it is refused."""
+    started = starter_config(scan_sources(_files(tmp_path)))
+    started.config["tables"][0]["columns"][0]["when"] = when
+    reviewed = apply_review(started, [_edit("age", "hash")])
+    assert reviewed.config["sources"]["customers"]["read_as_text"] == ["cust_id", "age"]
+    facts = source_facts_of(_lazy(reviewed.config["sources"]))
+    run_config_only_checks(reviewed.config, sources=facts)
 
 
 def test_a_condition_with_quotes_leaves_the_line_of_the_starter(tmp_path: Path) -> None:

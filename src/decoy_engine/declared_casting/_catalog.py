@@ -396,13 +396,7 @@ def compile_parser(spec: Any) -> Callable[[Any], CastOutcome]:
 
 def compile_formatter(spec: Any) -> Callable[[Any], CastOutcome]:
     model = _resolve(spec, "output")
-    desc = descriptor_for(model.id, "output")
-    twin_id = desc.inverse
-    twin_fields = {
-        k: getattr(model, k) for k in C.PARSE_MODELS[twin_id].model_fields if hasattr(model, k)
-    }
-    twin = C.PARSE_MODELS[twin_id].model_validate({**twin_fields, "id": twin_id})
-    parse = descriptor_for(twin_id, "parse").kernel
+    twin, parse = _inverse_of(model)
     width = getattr(model, "width", None)
     unit, pad, align = (
         getattr(model, "width_unit", None),
@@ -410,7 +404,7 @@ def compile_formatter(spec: Any) -> Callable[[Any], CastOutcome]:
         getattr(model, "align", "right"),
     )
     is_zero_pad = model.id == "integer/zero-pad/v1"
-    kernel = desc.kernel
+    kernel = descriptor_for(model.id, "output").kernel
 
     def run(value: Any) -> CastOutcome:
         out = kernel(model, value)
@@ -422,10 +416,49 @@ def compile_formatter(spec: Any) -> Callable[[Any], CastOutcome]:
             if room < 0:  # guard:width_overflow
                 return fail(_R.DECLARED_OUTPUT_WIDTH_OVERFLOW)
             text = text + pad * room if align == "left" else pad * room + text
-        padded = width is not None and not is_zero_pad
         return _inverse_checked(
-            succeed(text), parse, twin, value, text, align if padded else None, pad
+            succeed(text), parse, twin, value, text, align if _is_padded(model) else None, pad
         )
+
+    return run
+
+
+def _inverse_of(model: Any) -> tuple[Any, Kernel]:
+    """The parse model and kernel that read back what the output `model` writes."""
+    twin_id = descriptor_for(model.id, "output").inverse
+    twin_fields = {
+        k: getattr(model, k) for k in C.PARSE_MODELS[twin_id].model_fields if hasattr(model, k)
+    }
+    twin = C.PARSE_MODELS[twin_id].model_validate({**twin_fields, "id": twin_id})
+    return twin, descriptor_for(twin_id, "parse").kernel
+
+
+def _is_padded(model: Any) -> bool:
+    """Whether the formatter pads to a width. A zero pad's zeros are part of its grammar."""
+    return getattr(model, "width", None) is not None and model.id != "integer/zero-pad/v1"
+
+
+def _stripped(text: str, side: str, pad: str) -> str:
+    return text.lstrip(pad) if side == "right" else text.rstrip(pad)
+
+
+def compile_inverse(spec: Any) -> Callable[[Any], Any]:
+    """The value a cell the formatter wrote stands for. `ValueError` for a cell that is not the
+    exact form the formatter writes from that value: width, padding and sign included."""
+    model = _resolve(spec, "output")
+    twin, parse = _inverse_of(model)
+    render = compile_formatter(spec)
+    pad, align = getattr(model, "pad", " "), getattr(model, "align", "right")
+    padded = _is_padded(model)
+
+    def run(cell: Any) -> Any:
+        probe = _stripped(cell, align, pad) if padded and isinstance(cell, str) else cell
+        back = parse(twin, probe)
+        if back.ok:
+            again = render(back.value)
+            if again.ok and again.value == cell:
+                return back.value
+        raise ValueError("not a value this formatter writes")
 
     return run
 
@@ -444,7 +477,7 @@ def _inverse_checked(
     emitted = out.value
     probe = emitted
     if strip is not None:
-        probe = emitted.lstrip(pad) if strip == "right" else emitted.rstrip(pad)
+        probe = _stripped(emitted, strip, pad)
     back = parse(twin, probe)
     expected = value if isinstance(twin, C.StringExact) else _normalized(value, twin)
     if not back.ok or not _same(back.value, expected):

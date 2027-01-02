@@ -49,7 +49,8 @@ class PlanCompileError(DecoyError):
         message: accepted for old call sites and dropped. The text is the code's
             catalog summary, or the exact ``SafeText`` passed as ``text``.
         reference: a second column the refusal is about (the column a `when:` compares), for a
-            caller that names it. Kept only when it passes `approve_name`, else None.
+            caller that names it. Kept only when it passes `approve_name`, else None. A
+            `(table, column)` pair is kept as "table.column" when each name passes alone.
         problem: the kind of a type mismatch, a value of `reasons.TypeProblem`, else None. Its
             fixed text is then the text.
     """
@@ -73,7 +74,7 @@ class PlanCompileError(DecoyError):
     ) -> None:
         del message  # dropped: free text never reaches the public text
         self.path = approved_path(path)
-        self.reference = approve_name(reference)
+        self.reference = _approved_reference(reference)
         self.problem = TypeProblem.token(problem)
         self.code = resolve_code(type(self), code)
         if self.problem is not None:
@@ -82,6 +83,15 @@ class PlanCompileError(DecoyError):
 
     def __reduce__(self) -> tuple[Any, ...]:
         return refusal_reduce(self)
+
+
+def _approved_reference(reference: object) -> str | None:
+    """`approve_name(reference)`, or for a `(table, column)` pair the two names joined once each
+    passes alone: two valid names can be longer together than the limit of one name."""
+    if isinstance(reference, tuple) and len(reference) == 2:
+        parts = [approve_name(part) for part in reference]
+        return ".".join(p for p in parts if p is not None) if None not in parts else None
+    return approve_name(reference)
 
 
 def refusal_error(

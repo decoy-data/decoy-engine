@@ -22,6 +22,7 @@ from decoy_engine.execution._strategies._passthrough import PassthroughHandler
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
 from decoy_engine.execution.pipeline.post_scan._gate import PostScanGate
 from decoy_engine.profile import LazySource
+from decoy_engine.verification.postmask import PostScanBlockedError
 from decoy_engine.verification.postmask import distribution as distribution_module
 from tests._declared_schema import file_schemas
 from tests.unit.detection_verification.postscan.test_distribution_preserved_facts import _fixtures
@@ -524,8 +525,11 @@ def test_without_a_note_the_same_missing_rows_are_a_breach() -> None:
     source = pa.table({"x": pa.array([float(i) for i in range(100)])})
     gate = _gate([support.pass_col("x")], source, tolerance=1)
     out = source.take(pa.array([i for i in range(100) if i not in {1, 2, 3}], pa.int64()))
-    gate.run_resident({"t": out}, {"t": source}, {"t": "mask"})
+    # Rows nothing accounts for block the run as well as showing in the distribution.
+    with pytest.raises(PostScanBlockedError):
+        gate.run_resident({"t": out}, {"t": source}, {"t": "mask"})
     assert gate.report is not None
+    assert gate.report["pass_failed_with"] == "post_scan_rows_do_not_line_up"
     rows = {_key(r): r for r in gate.report["distribution"]}
     assert rows[("t", None, "row_count")]["severity"] == "warning"
 

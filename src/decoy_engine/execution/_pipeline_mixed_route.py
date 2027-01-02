@@ -37,6 +37,7 @@ the staged-then-renamed publish is Spark's `FileOutputCommitter` protocol as
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
@@ -60,7 +61,7 @@ from decoy_engine.execution._stitch import stitch_generate_mask_outputs
 from decoy_engine.execution._transforms_admission import stamp_out_of_core_declined
 from decoy_engine.execution.pipeline import store_resident_fit
 from decoy_engine.execution.pipeline._validation_point import judge_then_seal
-from decoy_engine.execution.pipeline.post_scan import open_gated_cast_run
+from decoy_engine.execution.pipeline.post_scan import active_gate, open_gated_cast_run
 from decoy_engine.generation.stream._route_report import GENERATION_ROUTE_KEY
 from decoy_engine.plan.checks._relationship_keys import (
     edge_schemas,
@@ -306,17 +307,9 @@ def _run_admitted(
         )
         stamp_out_of_core_declined(quality_metrics, decision.ooc_declined)
         outputs = {} if streamed else stitch_generate_mask_outputs(generate_outputs, mask_outputs)
-        if outputs and active_validation_session() is not None:
-            # The rendered outputs against the same typed, row-aligned source masking read
-            # (a streamed run judged each batch as the sink took it), before the seal and the publish.
-            aligned = sources if cast_run is None else cast_run.align_sources(sources, mask_outputs)
-            outputs, _ = _pipeline_finalize.finalize_validators_and_quarantine(
-                outputs,
-                config=ctx.config,
-                caller_sources=aligned,
-                mask_row_errors=(),
-                quality_metrics=quality_metrics,
-            )
+        outputs = _validate_and_judge(
+            ctx, cast_run, sources, mask_outputs, outputs, quality_metrics
+        )
         # Seal last: only the publish itself remains.
         quarantine_token = judge_then_seal(
             cast_run, quality_metrics, sink=publish.active_sink, outputs=outputs
@@ -333,6 +326,37 @@ def _run_admitted(
         )
         receipt = publish.commit()
         return dataclasses.replace(result, publication_receipt=receipt)
+
+
+def _validate_and_judge(
+    ctx: PipelineRunContext,
+    cast_run: Any,
+    sources: Mapping[str, Any],
+    mask_outputs: Mapping[str, pa.Table],
+    outputs: dict[str, pa.Table],
+    quality_metrics: dict[str, Any],
+) -> dict[str, pa.Table]:
+    """The rendered outputs against the same typed, row-aligned source masking read (a streamed
+    run judged each batch as the sink took it), before the seal and the publish: the validators,
+    then the post-scan check of each table."""
+    gate = active_gate()
+    judging = bool(outputs) and gate is not None and gate.judges_tables()
+    session = active_validation_session() is not None
+    if not outputs or not (judging or session):
+        return outputs
+    aligned = sources if cast_run is None else cast_run.align_sources(sources, mask_outputs)
+    removed: dict[str, set[int]] = {}
+    if session:
+        outputs, removed = _pipeline_finalize.finalize_validators_and_quarantine(
+            outputs,
+            config=ctx.config,
+            caller_sources=aligned,
+            mask_row_errors=(),
+            quality_metrics=quality_metrics,
+        )
+    if judging and gate is not None:
+        gate.judge_resident(outputs, aligned, removed)
+    return outputs
 
 
 def _edge_block(static: MixedStaticPlan) -> dict[str, Any] | None:

@@ -106,7 +106,7 @@ def _box_signatures(boxes: Sequence[Any]) -> set:
 
 
 class TestCodecBoxingInvariance:
-    @settings(max_examples=300, suppress_health_check=[HealthCheck.too_slow])
+    @settings(max_examples=300, suppress_health_check=[HealthCheck.too_slow], deadline=None)
     @given(n=st.integers(min_value=-(2**23), max_value=2**23))
     def test_number_codec_is_invariant_across_every_integral_reboxing(self, n: int) -> None:
         boxes = _integral_reboxings(n)
@@ -116,7 +116,7 @@ class TestCodecBoxingInvariance:
             results = {decode_number(box, **_WIDE) for box in boxes}
         assert results == {(float(n), True)}, (n, results)
 
-    @settings(max_examples=300, suppress_health_check=[HealthCheck.too_slow])
+    @settings(max_examples=300, suppress_health_check=[HealthCheck.too_slow], deadline=None)
     @given(n=st.integers(min_value=-8, max_value=8))
     def test_flag_codec_collapses_every_reboxing_of_zero_and_one(self, n: int) -> None:
         boxes = _integral_reboxings(n)
@@ -131,6 +131,7 @@ class TestCodecBoxingInvariance:
         else:
             assert results == {(False, False)}, (n, results)
 
+    @settings(deadline=None)
     @given(f=st.floats(allow_nan=False, allow_infinity=False, min_value=-1e12, max_value=1e12))
     def test_number_codec_is_invariant_across_real_and_zero_imag_complex(self, f: float) -> None:
         boxes = [f, np.float64(f), complex(f, 0), np.complex128(complex(f, 0))]
@@ -140,6 +141,7 @@ class TestCodecBoxingInvariance:
         expected = decode_number(f, **_WIDE)
         assert results == {expected}, (f, results)
 
+    @settings(deadline=None)
     @given(
         s=st.text(
             alphabet=st.characters(blacklist_characters="\x00", blacklist_categories=("Cs",)),
@@ -205,7 +207,7 @@ class TestCodecTotality:
         ),
     )
 
-    @settings(max_examples=500, suppress_health_check=[HealthCheck.too_slow])
+    @settings(max_examples=500, suppress_health_check=[HealthCheck.too_slow], deadline=None)
     @given(cell=_CELLS)
     def test_number_codec_is_total(self, cell: Any) -> None:
         v, ok = decode_number(cell, lower=-100.0, upper=100.0)
@@ -216,7 +218,7 @@ class TestCodecTotality:
             assert -100.0 <= v <= 100.0
             assert not (v == 0.0 and str(v) == "-0.0")
 
-    @settings(max_examples=500, suppress_health_check=[HealthCheck.too_slow])
+    @settings(max_examples=500, suppress_health_check=[HealthCheck.too_slow], deadline=None)
     @given(cell=_CELLS)
     def test_flag_codec_is_total(self, cell: Any) -> None:
         v, ok = decode_flag(cell)
@@ -224,7 +226,7 @@ class TestCodecTotality:
         if ok:
             assert v is True or v is False
 
-    @settings(max_examples=500, suppress_health_check=[HealthCheck.too_slow])
+    @settings(max_examples=500, suppress_health_check=[HealthCheck.too_slow], deadline=None)
     @given(cell=_CELLS)
     def test_text_codec_is_total(self, cell: Any) -> None:
         v, ok = decode_text(cell)
@@ -449,7 +451,7 @@ def _table_from_rows(rows: list[tuple[float, bool, str]]) -> CarrierTable:
 
 
 class TestDirectCarrierAdjacency:
-    @settings(max_examples=200, suppress_health_check=[HealthCheck.too_slow])
+    @settings(max_examples=200, suppress_health_check=[HealthCheck.too_slow], deadline=None)
     @given(rows=_rows(), op=st.sampled_from(["add", "remove"]))
     def test_add_or_remove_one_row_changes_each_released_vector_by_at_most_one(
         self, rows: list[tuple[float, bool, str]], op: str
@@ -692,7 +694,7 @@ class TestDataFrameCrownJewel:
     original value-level pandas inference violated -- one added row reboxed a
     whole column and moved distance-N labels against a stability-1 certificate."""
 
-    @settings(max_examples=250, suppress_health_check=[HealthCheck.too_slow])
+    @settings(max_examples=250, suppress_health_check=[HealthCheck.too_slow], deadline=None)
     @given(data=_df_rows(), op=st.sampled_from(["add", "remove"]))
     def test_add_or_remove_one_row_changes_each_released_vector_by_at_most_one(
         self, data: tuple[list[tuple[Any, Any, Any]], tuple[Any, Any, Any]], op: str

@@ -187,7 +187,7 @@ def test_route_forwards_every_decide_execution_route_argument(
     h_args, h_kw = spies["hazard"].last
     assert h_args == (_PLAN, _GRAPH)
     assert h_kw == {"caller_sources": _CALLER, "source_loader_schemas": _LOADER_SCHEMAS}
-    assert kw.get("vault_ooc_safe") is True
+    assert (kw["reach"].vault_ooc_safe, kw["reach"].loader) == (True, True)
     v_args, v_kw = spies["vault_safe"].last
     assert v_args == (_CONFIG, _PLAN, _GRAPH, _CALLER, _VAULT)
     assert v_kw == {}
@@ -203,7 +203,7 @@ def test_route_does_not_price_the_fk_dtype_hazard_for_an_out_of_core_incompatibl
     assert spies["decide"].last[1].get("fk_ooc_dtype_hazard") is False
     # Same for the vault admission: it only matters when out-of-core can be chosen.
     assert spies["vault_safe"].calls == []
-    assert spies["decide"].last[1].get("vault_ooc_safe") is False
+    assert spies["decide"].last[1]["reach"].vault_ooc_safe is False
 
 
 def test_route_runs_disk_preflight_only_on_out_of_core_with_exact_args(

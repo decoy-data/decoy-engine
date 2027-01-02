@@ -620,6 +620,7 @@ def test_one_survivor_blocks_where_the_rule_cannot_return_it(
         _one_survivor(tmp_path, rule, values)
     (failed, *_) = [f for f in caught.value.report["residual_pii"] if f["severity"] == "fail"]
     assert (failed["detector_id"], failed["sample_match_count"]) == ("email", 1)
+    assert failed["match_rate"] == pytest.approx(1 / 20)  # one survivor among 20 covered cells
     assert not _one_survivor(tmp_path, rule, values, 0)["verdict"]["blocking"]
 
 

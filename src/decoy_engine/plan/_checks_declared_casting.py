@@ -14,6 +14,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from decoy_engine import reasons
+from decoy_engine._config_text import Name, Problem, config_refusal, config_root_position
+from decoy_engine._safe_text import SafeText
 from decoy_engine.config import generate_columns_of
 from decoy_engine.contracts import (
     declared_casting as C,  # noqa: N812 -- short alias for the contract namespace
@@ -21,7 +23,7 @@ from decoy_engine.contracts import (
 from decoy_engine.contracts.bucketize_width import resolve_bucketize_width
 from decoy_engine.contracts.declared_dtype import STRING_FAMILY_PREFIXES
 from decoy_engine.declared_casting import _catalog
-from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.plan._errors import PlanCompileError, refusal_error
 from decoy_engine.plan._types import DeclaredCastingPlan, PlanDeclaredColumn, freeze_json
 
 _P = reasons.plan
@@ -35,6 +37,12 @@ _DTYPE_FAMILY = {
 # Strategies whose output type is proven for a declared column. Anything else is "unproven" and
 # is rejected for a non-string logical type, so a typed formatter never re-parses a guess.
 _STRING_ONLY_OUT = "string"
+
+
+_KEY_WRITTEN_TWO_WAYS = SafeText.const(
+    "The two columns of a link write the key in different ways. Give both the same output_format, "
+    "or give neither one."
+)
 
 
 def strategy_output_logical(
@@ -274,4 +282,13 @@ def _check_relationships(
                     _P.DECLARED_TYPE_STRATEGY_INCOMPATIBLE,
                     f"relationships.{left[0]}.{left[1]}",
                     "Relationship endpoints must share one declared equality domain.",
+                )
+            if a.output_format != b.output_format:
+                # The child takes the parent's written text, so its own format would not apply to it.
+                at = config_root_position("tables", Name(right[0]), "columns", Name(right[1]))
+                raise refusal_error(
+                    reasons.plan.DECLARED_TYPE_STRATEGY_INCOMPATIBLE,
+                    config_refusal(at, Problem.MISMATCH),
+                    text=_KEY_WRITTEN_TWO_WAYS,
+                    reference=(left[0], left[1]),
                 )
