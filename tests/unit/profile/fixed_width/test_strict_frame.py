@@ -144,3 +144,10 @@ def test_blank_lines_and_crlf_do_not_count_as_different(tmp_path: Path) -> None:
 def test_a_read_outside_a_run_scope_records_nothing_and_does_not_fail(tmp_path: Path) -> None:
     frame = read_fixed_width(_file(tmp_path, *UNEVEN), _layout())
     assert len(frame) == 4
+
+
+def test_a_line_shorter_than_the_first_but_as_long_as_the_layout_counts_too(tmp_path: Path) -> None:
+    path = _file(tmp_path, GOOD + b"  ", GOOD, GOOD + b"  ")
+    with spread_scope() as seen:
+        FixedWidthFileSource(path, _layout(), table="t").to_frame()
+    assert seen == {"t": LineSpread(rows=1, first_line=2)}
