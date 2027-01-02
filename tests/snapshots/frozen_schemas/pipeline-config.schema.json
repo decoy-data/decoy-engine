@@ -644,9 +644,16 @@
           "type": "array"
         },
         "exact_record_width": {
-          "default": false,
-          "title": "Exact Record Width",
-          "type": "boolean"
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exact Record Width"
         }
       },
       "required": [
