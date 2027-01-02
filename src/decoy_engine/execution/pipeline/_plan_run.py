@@ -42,7 +42,7 @@ from decoy_engine.execution.pipeline._stream import admit_stream_request, with_s
 from decoy_engine.execution.pipeline._subset_stage import resolve_subset
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.profile import LazySource
-from decoy_engine.profile._fixed_width_spread import spread_scope
+from decoy_engine.profile._types import spread_scope
 from decoy_engine.progress import ProgressSink, use_progress
 from decoy_engine.secret_providers import AdmissionScope
 
@@ -128,8 +128,7 @@ def plan_run(
     _ctx.refuse_vault_with_sink(sink, vault_writer)  # B0, before any config read
     config, stage = resolve_subset(config, subset_request, source_loader)
     detectors = _dispatch.load_post_scan_detectors(config, file_access)
-    stream_required = execution_mode == "stream"
-    execution_mode = "auto" if stream_required else execution_mode
+    execution_mode = "auto" if (stream_required := execution_mode == "stream") else execution_mode
     require_optional_nonempty_str("quarantine_path", quarantine_path)
     admit_stream_request(config, stream_required=stream_required, stream_tables=stream_tables)
     # MG-5: a `tokenize` job's token vault reaches only the full-frame adapter, so under `auto`

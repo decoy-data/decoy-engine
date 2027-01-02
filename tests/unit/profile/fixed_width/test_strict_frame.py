@@ -12,9 +12,9 @@ import pytest
 from decoy_engine import reasons
 from decoy_engine.errors import FixedWidthParseError, FixedWidthRecordOverlongError
 from decoy_engine.profile._fixed_width_reader import read_fixed_width
-from decoy_engine.profile._fixed_width_spread import LineSpread, spread_scope
 from decoy_engine.profile._lazy_fixed_width import FixedWidthLazySource
 from decoy_engine.profile._readers import FixedWidthFileSource
+from decoy_engine.profile._types import LineSpread, spread_scope
 from tests.unit.test_v2_fixed_width_source import _SENTINEL, _assert_sentinel_unreachable
 
 # Column a is 0..3, position 4 is a gap, column b is 5..7. The layout is 8 characters wide.

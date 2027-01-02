@@ -18,6 +18,9 @@ layer. A V2+ extension can add a sibling custom_pii_class field if needed.
 
 from __future__ import annotations
 
+import contextlib
+from collections.abc import Iterator
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
@@ -310,3 +313,41 @@ class Profile:
                 f"Profile: duplicate table names {sorted(dupes)!r}; "
                 "table names must be unique within a Profile."
             )
+
+
+@dataclass(frozen=True)
+class LineSpread:
+    """Lines of a fixed-width file that differ in length from its first line: how many, and the
+    number of the first one."""
+
+    rows: int
+    first_line: int
+
+
+# A read that reaches the end of a fixed-width file records its `LineSpread` here under the table
+# name, so a whole read, a lazy read and a count pass of one file leave one entry and a run warns
+# once. A read that stops early (a sample) records nothing. Outside a scope nothing is recorded.
+_SPREADS: ContextVar[dict[str, LineSpread] | None] = ContextVar("fixed_width_spread", default=None)
+
+
+@contextlib.contextmanager
+def spread_scope() -> Iterator[dict[str, LineSpread]]:
+    """The spreads that complete reads record inside the block, by table name."""
+    seen: dict[str, LineSpread] = {}
+    token = _SPREADS.set(seen)
+    try:
+        yield seen
+    finally:
+        _SPREADS.reset(token)
+
+
+def note_spread(table: str | None, spread: LineSpread | None) -> None:
+    """Record `spread` for `table`; a second read of the same file overwrites with equal numbers."""
+    seen = _SPREADS.get()
+    if seen is not None and table is not None and spread is not None:
+        seen[table] = spread
+
+
+def recorded_spreads() -> dict[str, LineSpread]:
+    """A copy of what the current scope holds; nothing outside a scope."""
+    return dict(_SPREADS.get() or {})

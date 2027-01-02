@@ -21,6 +21,7 @@ from decoy_engine.execution.pipeline._memory_notice import (
     sent_assessment,
     sink_open,
 )
+from decoy_engine.execution.pipeline._native_notice import with_line_length_notice
 from decoy_engine.run_result import ROUTE_AUTO_CHUNK, ROUTE_NAMES, route_name
 from decoy_engine.run_result._route_names import LANE_CHUNKED
 
@@ -304,4 +305,4 @@ def execute_planned_route(planned: PlannedRun, explain_plan: bool) -> ExecutionR
     stamp_route_plan(result.quality_metrics, done, explain_plan=explain_plan)
     if planned.table_ops is not None:
         result.quality_metrics["table_ops"] = planned.table_ops
-    return result
+    return with_line_length_notice(result)

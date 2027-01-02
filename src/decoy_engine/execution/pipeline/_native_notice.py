@@ -1,4 +1,5 @@
-"""What a finished run says beside its output: a Python fallback, or memory it did not measure.
+"""What a finished run says beside its output: a Python fallback, memory it did not measure, or
+fixed-width lines of different length.
 
 The fallback: whether a run fell back to Python because the compiled companion is missing.
 
@@ -24,6 +25,8 @@ from decoy_engine.execution.native._companion_status import (
     KernelAvailability,
     native_kernel_availability,
 )
+from decoy_engine.generation.pool import QualityWarning
+from decoy_engine.profile._types import recorded_spreads
 
 _LOG = logging.getLogger(__name__)
 
@@ -146,3 +149,29 @@ def with_memory_notice(result: Any) -> Any:
     detail = {"cause": cause, "message": f"Memory was not measured: {_WHY[cause]}"}
     notice = QualityWarning(reasons.warning.MEMORY_NOT_MEASURED, "memory_probe", detail=detail)
     return dataclasses.replace(result, warnings=(*result.warnings, notice))
+
+
+_LINE_LENGTHS = (
+    "Lines of this fixed-width source differ in length from its first line. A value may have "
+    "shifted into the next column."
+)
+
+
+def with_line_length_notice(result: Any) -> Any:
+    """`result` with one warning for each fixed-width table whose lines differ in length.
+
+    The counts come from the one fixed-width parser, which records them once per table."""
+    notices = tuple(
+        QualityWarning(
+            code=reasons.warning.FIXED_WIDTH_LINE_LENGTHS_DIFFER,
+            provider="fixed_width",
+            detail={
+                "table": table,
+                "rows": spread.rows,
+                "first_line": spread.first_line,
+                "message": _LINE_LENGTHS,
+            },
+        )
+        for table, spread in recorded_spreads().items()
+    )
+    return dataclasses.replace(result, warnings=(*result.warnings, *notices)) if notices else result

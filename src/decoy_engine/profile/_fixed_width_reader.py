@@ -18,6 +18,11 @@ slicing is the plain, established convention for fixed-width records
 (the same one `pandas.read_fwf`'s `colspecs` uses internally) with full
 control over padding and casting.
 
+Outside the columns: unless `exact_record_width` is false, every character in a gap or after the
+last column must be a space (refused otherwise), and unless it is set, lines of another length
+than the first are counted for one run warning (`profile._types.note_spread`). `true` adds the exact
+length.
+
 Fail-closed, no silent truncation or coercion: a line shorter than the
 layout's required width raises before any column is sliced from it; a
 value that fails its declared type-cast raises naming the column, never
@@ -69,7 +74,7 @@ from decoy_engine.errors import (
     FixedWidthRecordOverlongError,
 )
 from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRole
-from decoy_engine.profile._fixed_width_spread import LineSpread, note_spread
+from decoy_engine.profile._types import LineSpread, note_spread
 
 _CASTERS: dict[str, type] = {
     "str": str,
@@ -238,7 +243,10 @@ def read_fixed_width(
         ConfigError: `layout` is a dict that fails `FixedWidthLayout`'s
             schema validation.
         FixedWidthParseError: a non-blank line is shorter than the
-            layout's required width (`FixedWidthLayout.record_width`), a
+            layout's required width (`FixedWidthLayout.record_width`), holds a
+            character that is not a space outside the declared columns
+            (`FixedWidthOutsideColumnsError`, unless `exact_record_width` is
+            false), a
             sliced value fails its column's declared cast, or a line's
             bytes are not valid UTF-8 (reported with that line's number).
         OSError: `path` does not exist or cannot be opened (e.g. the
