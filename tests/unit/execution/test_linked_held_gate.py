@@ -42,21 +42,23 @@ _CLASSES: dict[str, dict[str, Any]] = {
 
 def _plant(monkeypatch: pytest.MonkeyPatch, fault: str, source: pa.Table) -> list[str]:
     """Replace one output column at the gate's input: the child's masked key by an unknown one
-    (a broken link), or by the source values (a handler that left the column unchanged)."""
+    (a broken link), or the child's masked non-key column `note` by its source values (a handler
+    that left it unchanged, with every link still valid)."""
     real = _gate.PostScanGate.run_resident
     planted: list[str] = []
 
     def broken(self: Any, outputs: Mapping[str, pa.Table], *args: Any, **kwargs: Any) -> None:
         child = outputs["c"]
-        at = child.schema.get_field_index("pid")
+        name = "pid" if fault == "broken_link" else "note"
+        at = child.schema.get_field_index(name)
         values = (
             ["no-parent"] * child.num_rows
             if fault == "broken_link"
-            else source.column("pid").to_pylist()[: child.num_rows]
+            else source.column(name).to_pylist()[: child.num_rows]
         )
         planted.append(fault)
-        column = pa.array(values, child.schema.field("pid").type)
-        real(self, {**outputs, "c": child.set_column(at, "pid", column)}, *args, **kwargs)
+        column = pa.array(values, child.schema.field(name).type)
+        real(self, {**outputs, "c": child.set_column(at, name, column)}, *args, **kwargs)
 
     monkeypatch.setattr(_gate.PostScanGate, "run_resident", broken)
     return planted
@@ -85,6 +87,13 @@ def test_a_planted_fault_blocks_before_anything_is_published(
 ) -> None:
     case = _CLASSES[name]
     config, tables = _linked(tmp_path, cycle=case.get("cycle", False))
+    # A masked column that is in no key, for the unchanged case to leave as it was.
+    tables["c"] = tables["c"].append_column(
+        "note", pa.array([f"note{i}" for i in range(tables["c"].num_rows)])
+    )
+    pq.write_table(tables["c"], tmp_path / "c.parquet")
+    config["tables"][1]["columns"].append({"name": "note", "strategy": "hash", "namespace": "note"})
+    config = PipelineConfig.model_validate(config).model_dump()
     if case.get("vault"):
         config["tables"][0]["columns"][0]["vault"] = True
     if case.get("filter"):
@@ -109,6 +118,11 @@ def test_a_planted_fault_blocks_before_anything_is_published(
     code = str(getattr(blocked.value, "code", ""))
     if isinstance(blocked.value, PostScanBlockedError):
         assert planted == [fault]
+        if fault == "unchanged":  # the finding is the column's own, and the link stays valid
+            report = blocked.value.report
+            failed = {f["column"] for f in report["policy_validation"] if f["severity"] == "fail"}
+            assert failed == {"note"}
+            assert not [f for f in report["fk_preservation"] if f["severity"] == "fail"]
     else:
         assert code in _REFUSED_BEFORE_WORK, blocked.value
         assert with_sink and fault == "unchanged"
