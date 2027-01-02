@@ -176,7 +176,7 @@ def test_a_sequential_run_holds_no_cast_batch_when_it_finishes(
 ) -> None:
     """The route evicts a table's frame after it writes it, and its whole cast batch with it, whether
     or not a column check judged the table."""
-    from decoy_engine.declared_casting._boundary import DeclaredCastRun
+    from decoy_engine.declared_casting import DeclaredCastRun
 
     monkeypatch.setenv(written.SECRET_VAR, "5a" * 32)
     held: list[tuple[str, ...]] = []

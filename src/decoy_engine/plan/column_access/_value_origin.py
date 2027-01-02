@@ -312,8 +312,9 @@ class ValueOrigins:
             found.add(above)
         if not parents:
             found.add(self._declared(entry))
-            # `row_rule` is None for a composite head, which runs without its `when:`.
-            if entry is not None and (rule := self.row_rule(*column)) and rule.when is not None:
+            # The source stays possible where the rule is gated and writes the cell; a composite
+            # head runs without its `when:`.
+            if entry is not None and has_when(entry) and self._written_only_when(entry):
                 found.raw = found.source = True
                 found.writers.add(_NO_RULE)
                 found.causes.add(WHEN_GATE)
@@ -321,6 +322,11 @@ class ValueOrigins:
         if not parents and self._overwritten(column):
             found.source = False
         return found
+
+    def _written_only_when(self, entry: Mapping[str, Any]) -> bool:
+        return not leaves_cell(entry, self._registry) and not provider_is_composite(
+            entry.get("provider"), self._registry
+        )
 
     def _overwritten(self, column: Column) -> bool:
         """Whether a rule of another column is known to write this one in every row. A
