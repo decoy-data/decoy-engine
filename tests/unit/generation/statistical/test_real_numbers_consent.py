@@ -182,12 +182,14 @@ def _distribution(entry: dict[str, Any], **extra: Any) -> pd.Series:
     return ColumnGenerator(seed=42).generate_column(50, col, "t", {})
 
 
-@pytest.mark.parametrize("layout", ["nested", "flat"])
+@pytest.mark.parametrize("layout", ["nested", "flat", "mixed"])
 def test_the_distribution_generator_asks_for_the_same_consent(layout: str) -> None:
     entry = fit(pd.DataFrame({"x": [4.99] * 400}), cell_format=False)["columns"]["x"]
     assert entry["stats"]["exact_values"] is not None
     if layout == "flat":
         entry = {"kind": "numeric", **entry["stats"]}
+    if layout == "mixed":  # the flat block holds the numbers, the nested one says null
+        entry = {"kind": "numeric", **entry["stats"], "stats": {"exact_values": None}}
     with pytest.raises(StatisticalSpecError) as refused:
         _distribution(entry)
     assert refused.value.code == CODE
