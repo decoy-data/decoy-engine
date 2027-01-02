@@ -8,10 +8,11 @@ and the stripped string is cast to the column's declared type. Hand-rolled on pu
 `pandas.read_fwf`: that reader assumes whitespace padding and infers dtypes and NaNs, which breaks
 an arbitrary `pad` character and the fail-closed cast contract (no silent coercion on a bad value).
 
-Frame checks, by `exact_record_width`: unless it is false, every character in a gap or after the
-last column must be a space, and a file whose lines all have one length in bytes but differ in
-characters was written by byte positions and is refused. Unset, lines of another length than the
-first are counted for one run warning (`profile._types.note_spread`). `true` adds the exact length.
+Frame checks, by `exact_record_width`: unless it is false, every character before the first
+column, in a gap or after the last column must be a space. Only when it is unset, a file whose
+non-blank lines all have one length in bytes but differ in characters is refused at the end of the
+file as possibly laid out by byte positions, and lines of another length than the first are
+counted for one run warning (`profile._types.note_spread`). `true` adds the exact length.
 
 Fail-closed, no silent truncation or coercion: a line shorter than the layout's required width
 raises before any column is sliced from it; a value that fails its declared cast raises naming
@@ -266,8 +267,9 @@ class RecordFailure:
 def _decode_line(raw_bytes: bytes, *, first: bool = False) -> str | None:
     """The line without its terminator, or None when it is not UTF-8.
 
-    On the first line of the file one UTF-8 byte order mark is removed, as the CSV reader's
-    `utf-8-sig` does; a second one stays in the data.
+    On the first line of the file one UTF-8 byte order mark is removed before the line is cut, as
+    the CSV reader's `utf-8-sig` does, so every field of that line can change; a second one stays
+    in the data.
 
     Exactly one terminator is removed: `\r\n`, or `\n`. Any other carriage return stays in the
     line as a character, so `A\r\r\n` is `A\r` (text outside the columns) and a last line that

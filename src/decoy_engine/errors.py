@@ -505,7 +505,7 @@ class FixedWidthRecordOverlongError(FixedWidthParseError):
 class FixedWidthOutsideColumnsError(FixedWidthParseError):
     """A character outside the declared columns of a fixed-width line is not a space.
 
-    A gap between columns, or text past the last column, holds something the layout does not
+    Text before the first column, in a gap between columns, or past the last column, holds something the layout does not
     read: a value shifted out of its column, or a field the layout leaves out. The message holds
     the line and the position only.
     """
@@ -514,11 +514,13 @@ class FixedWidthOutsideColumnsError(FixedWidthParseError):
 
 
 class FixedWidthBytePositionsError(FixedWidthParseError):
-    """Every line of a fixed-width file has the same length in bytes, but not in characters.
+    """The non-blank lines of a fixed-width file have one length in bytes and more than one in characters.
 
-    The columns of a layout count characters of the decoded UTF-8 line. A file whose lines agree
-    in bytes and differ in characters was written by byte positions, so its multi-byte characters
-    would shift every field after them. The message holds a line number, never content.
+    The columns of a layout count characters of the decoded UTF-8 line. Such a file may have been
+    laid out by byte positions (optional trailing spaces can give the same pattern), and its
+    multi-byte characters would then shift every field after them. Only a layout with
+    `exact_record_width` unset makes this check, at the end of the file; `true` reports the line
+    length first and `false` does not check. The message holds a line number, never content.
     """
 
     code: str = reasons.runtime.FIXED_WIDTH_BYTE_POSITIONS

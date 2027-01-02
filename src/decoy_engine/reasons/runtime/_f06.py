@@ -118,8 +118,8 @@ FIXED_WIDTH_BYTE_POSITIONS = _d(
 )
 FIXED_WIDTH_OUTSIDE_COLUMNS_NOT_BLANK = _d(
     "fixed_width_outside_columns_not_blank",
-    "A fixed-width line holds a character that is not a space between two columns or after the "
-    "last one. A value may have shifted out of its column. Fix the line or the layout, declare "
+    "A fixed-width line holds a character that is not a space before the first column, between two "
+    "columns or after the last one. A value may have shifted out of its column. Fix the line or the layout, declare "
     "the extra field as a column, or set exact_record_width to false.",
     retry=RetryClass.NEVER,
     phases=(Phase.RESOLVE, Phase.UNKNOWN),
