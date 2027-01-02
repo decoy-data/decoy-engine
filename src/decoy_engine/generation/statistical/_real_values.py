@@ -50,23 +50,31 @@ def real_values_refusal(
         return None
     at = config_position("statistical", Name(name), "allow_real_categories")
     if put_out == "labels":
-        hint = (
-            "The snapshot's top_values contain REAL source values; emitting them requires "
-            "`allow_real_categories: true` on the column (explicit disclosure opt-in), unless "
-            "the compiler has verified this snapshot as an OpenDP-certified DP release"
-        )
         return (
             reasons.plan.STATISTICAL_REAL_CATEGORIES_NOT_ALLOWED,
-            config_refusal(at, Problem.NOT_ALLOWED, hint=hint),
+            config_refusal(
+                at,
+                Problem.NOT_ALLOWED,
+                hint=(
+                    "The snapshot's top_values contain REAL source values; emitting "
+                    "them requires `allow_real_categories: true` on the column "
+                    "(explicit disclosure opt-in), unless the compiler has verified "
+                    "this snapshot as an OpenDP-certified DP release"
+                ),
+            ),
         )
-    hint = (
-        "The snapshot's exact_values hold REAL source numbers; sampling them requires "
-        "`allow_real_categories: true` on the column (explicit disclosure opt-in), or a fit "
-        "without `--include-values`, which keeps the quantile grid only"
-    )
     return (
         reasons.plan.STATISTICAL_REAL_NUMBERS_NOT_ALLOWED,
-        config_refusal(at, Problem.NOT_ALLOWED, hint=hint),
+        config_refusal(
+            at,
+            Problem.NOT_ALLOWED,
+            hint=(
+                "The snapshot's exact_values hold REAL source numbers; sampling them "
+                "requires `allow_real_categories: true` on the column (explicit "
+                "disclosure opt-in), or a fit without `--include-values`, which keeps "
+                "the quantile grid only"
+            ),
+        ),
     )
 
 
