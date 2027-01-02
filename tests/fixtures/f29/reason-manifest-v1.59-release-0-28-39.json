@@ -69,7 +69,7 @@
         }
       ],
       "since": "1.59.0",
-      "summary": "A fixed-width line holds a character that is not a space between two columns or after the last one. A value may have shifted out of its column. Fix the line or the layout, declare the extra field as a column, or set exact_record_width to false.",
+      "summary": "A fixed-width line holds a character that is not a space before the first column, between two columns or after the last one. A value may have shifted out of its column. Fix the line or the layout, declare the extra field as a column, or set exact_record_width to false.",
       "symbol": "FIXED_WIDTH_OUTSIDE_COLUMNS_NOT_BLANK"
     },
     {
