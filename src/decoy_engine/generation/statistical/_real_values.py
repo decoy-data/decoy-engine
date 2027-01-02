@@ -10,7 +10,7 @@ A quantile grid is interpolated, so it carries no consent. `load_spec` refuses b
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any, Final, Literal
 
 from decoy_engine import reasons
@@ -70,15 +70,22 @@ def real_values_refusal(
     )
 
 
-def snapshot_kept_value_columns(snapshot: Mapping[str, Any]) -> tuple[str, ...]:
+def snapshot_kept_value_columns(
+    snapshot: Mapping[str, Any], dp_verified: Collection[str] = ()
+) -> tuple[str, ...]:
     """The columns of a `distribution-snapshot/v1` that keep real source values, in snapshot order:
-    labels (`top_values`) or numbers (`exact_values`), and every column of a joint table that holds
-    cells. A column a DP release carries and a column a redacted fit emptied keep none."""
-    dp = isinstance(snapshot.get("dp"), Mapping)
+    labels (`top_values`), numbers (`exact_values`), and every column of a joint table that holds
+    cells. A raw fit's quantile grid is interpolated from real values and needs no consent, so it
+    is not listed. A redacted fit left none.
+
+    A column is left out for DP only when its name is in `dp_verified`, the columns the compiler
+    verified as a DP release, and it records a carrier: the check generation uses. A `dp` block
+    that merely stands in the file never leaves a column out, so the list fails toward listing."""
     kept: list[str] = []
     for name, entry in (snapshot.get("columns") or {}).items():
         stats = entry.get("stats") or {}
-        carrier = entry.get("carrier") if dp and entry.get("carrier") in _CARRIERS else None
+        carrier = entry.get("carrier") if name in dp_verified else None
+        carrier = carrier if carrier in _CARRIERS else None
         put_out = puts_real_values_out(
             entry.get("kind"), stats, dp_verified=carrier is not None, carrier=carrier
         )

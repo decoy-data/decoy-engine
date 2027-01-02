@@ -130,8 +130,12 @@ def test_the_helper_names_the_columns_that_keep_real_values() -> None:
     for joint in snap["joints"]:
         joint["cells"] = []
     assert snapshot_kept_value_columns(snap) == ()
-    # A DP release keeps none, wherever its carrier says so.
+    # A `dp` block that stands in the file never leaves a column out; only the compiler's verdict
+    # (the names passed) and a recorded carrier do.
     dp = _exact()
     dp["dp"] = {"schema": "dps-marginal/v3"}
     dp["columns"]["x"]["carrier"] = "number"
-    assert snapshot_kept_value_columns(dp) == ()
+    assert snapshot_kept_value_columns(dp) == ("x",)
+    assert snapshot_kept_value_columns(dp, dp_verified={"x"}) == ()
+    del dp["columns"]["x"]["carrier"]
+    assert snapshot_kept_value_columns(dp, dp_verified={"x"}) == ("x",)
