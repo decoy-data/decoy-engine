@@ -186,8 +186,8 @@ def test_a_last_line_that_ends_in_a_lone_carriage_return_keeps_it(tmp_path: Path
 
 # Layout: a (0,1) and b (1,3), four characters wide.
 CHARS = {"columns": [{"name": "a", "start": 0, "width": 1}, {"name": "b", "start": 1, "width": 3}]}
-# "é" is two bytes. Both lines are 5 bytes long, 4 and 5 characters: written by byte positions.
-BYTE_FILE = ("éxyz\nabcde\n").encode()
+# "é" is two bytes. Both lines are 5 bytes long, 4 and 5 characters (the 5th is a space).
+BYTE_FILE = ("éxyz\nabcd \n").encode()
 
 
 def _byte_file(tmp_path: Path, payload: bytes = BYTE_FILE) -> Path:
@@ -224,9 +224,9 @@ def test_false_turns_the_byte_position_check_off(tmp_path: Path) -> None:
     "payload",
     [
         "éxyz\n".encode(),  # one line
-        b"abcd\nabcde\n",  # plain ASCII: bytes are characters
+        b"abcd\nabcd \n",  # plain ASCII: bytes are characters
         "éxyz\nabcd\n".encode(),  # bytes differ, so the length warning is the only word
-        "éxyz\nabcde\nabcdef\n".encode(),  # three byte lengths
+        "éxyz\nabcd \nabcd  \n".encode(),  # three byte lengths
     ],
 )
 def test_other_files_are_not_refused_as_byte_written(tmp_path: Path, payload: bytes) -> None:
