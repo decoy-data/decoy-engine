@@ -502,6 +502,17 @@ class FixedWidthRecordOverlongError(FixedWidthParseError):
     code: str = reasons.runtime.FIXED_WIDTH_RECORD_OVERLONG
 
 
+class FixedWidthOutsideColumnsError(FixedWidthParseError):
+    """A character outside the declared columns of a fixed-width line is not a space.
+
+    A gap between columns, or text past the last column, holds something the layout does not
+    read: a value shifted out of its column, or a field the layout leaves out. The message holds
+    the line and the position only.
+    """
+
+    code: str = reasons.runtime.FIXED_WIDTH_OUTSIDE_COLUMNS_NOT_BLANK
+
+
 class ParquetFixedListNullError(DecoyError):
     """Parquet cannot round-trip a null fixed-size list cell."""
 
@@ -543,6 +554,7 @@ __all__ = [
     "EmptyParentPoolError",
     "EnvFlagError",
     "FKPreservationError",
+    "FixedWidthOutsideColumnsError",
     "FixedWidthParseError",
     "FixedWidthRecordOverlongError",
     "FixedWidthWriteError",

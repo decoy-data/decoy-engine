@@ -69,7 +69,7 @@ class ExportLayout(_Model):
     manifest still reads; export proves a layout against this model instead."""
 
     columns: Annotated[tuple[LayoutColumn, ...], Field(min_length=1)]
-    exact_record_width: StrictBool = False
+    exact_record_width: StrictBool | None = None
 
 
 class OutputFingerprint(FileFingerprint):

@@ -171,7 +171,7 @@ class FixedWidthLazySource(LazyFileIdentity, LazySource):
         failure: RecordFailure | None = None
         done = 1  # record ordinal of the next batch's first record
         with self._handle() as handle:
-            parser = iter_fixed_width_records(handle, self.layout)
+            parser = iter_fixed_width_records(handle, self.layout, table=self.table)
             try:
                 while True:
                     batch, failure = _next_batch(parser, schema, batch_rows, done)

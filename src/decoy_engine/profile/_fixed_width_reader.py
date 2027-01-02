@@ -62,8 +62,14 @@ from pydantic import ValidationError as PydanticValidationError
 from decoy_engine import fileaccess
 from decoy_engine._execution_error import name_repr, name_text
 from decoy_engine.config._fixed_width import FixedWidthColumn, FixedWidthLayout
-from decoy_engine.errors import ConfigError, FixedWidthParseError, FixedWidthRecordOverlongError
+from decoy_engine.errors import (
+    ConfigError,
+    FixedWidthOutsideColumnsError,
+    FixedWidthParseError,
+    FixedWidthRecordOverlongError,
+)
 from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRole
+from decoy_engine.profile._fixed_width_spread import LineSpread, note_spread
 
 _CASTERS: dict[str, type] = {
     "str": str,
@@ -312,6 +318,61 @@ def _frame_failure(
     )
 
 
+def _outside_ranges(spec: FixedWidthLayout) -> list[tuple[int, int | None]]:
+    """The character ranges no column reads: each gap between two columns, then everything after
+    the last column (`None` end)."""
+    ranges: list[tuple[int, int | None]] = []
+    end = spec.columns[0].start
+    if end:
+        ranges.append((0, end))
+    for column in spec.columns:
+        if column.start > end:
+            ranges.append((end, column.start))
+        end = column.start + column.width
+    ranges.append((end, None))
+    return ranges
+
+
+def _outside_failure(
+    line: str, ranges: list[tuple[int, int | None]], rendered: str, line_no: int
+) -> RecordFailure | None:
+    """The failure for the first character outside the declared columns that is not a space.
+
+    The message holds the line and the 0-based position, never the character."""
+    for start, end in ranges:
+        part = line[start:end]
+        if not part.strip(" "):
+            continue
+        position = start + len(part) - len(part.lstrip(" "))
+        message = (
+            f"{rendered}: line {line_no}: a character outside the declared columns (position "
+            f"{position}) is not a space. A value may have shifted out of its column. Fix the "
+            "line or the layout, declare the field as a column, or set exact_record_width to "
+            "false."
+        )
+        return RecordFailure(message, line=line_no, kind=FixedWidthOutsideColumnsError)
+    return None
+
+
+class _Lengths:
+    """Counts the lines whose length differs from the first line's. One integer of state."""
+
+    def __init__(self) -> None:
+        self._first: int | None = None
+        self._rows = 0
+        self._first_line = 0
+
+    def see(self, length: int, line_no: int) -> None:
+        if self._first is None:
+            self._first = length
+        elif length != self._first:
+            self._rows += 1
+            self._first_line = self._first_line or line_no
+
+    def spread(self) -> LineSpread | None:
+        return LineSpread(self._rows, self._first_line) if self._rows else None
+
+
 def _parse_line(
     line: str, spec: FixedWidthLayout, path: str, line_no: int
 ) -> tuple[dict[str, Any] | None, RecordFailure | None]:
@@ -332,7 +393,11 @@ def _parse_line(
 
 
 def iter_fixed_width_records(
-    handle: FileHandle, spec: FixedWidthLayout, *, cast_values: bool = True
+    handle: FileHandle,
+    spec: FixedWidthLayout,
+    *,
+    cast_values: bool = True,
+    table: str | None = None,
 ) -> Generator[dict[str, Any] | RecordFailure, None, None]:
     """Yield one dict per non-blank record, or one `RecordFailure` and stop.
 
@@ -341,28 +406,35 @@ def iter_fixed_width_records(
     the generator closes the file. It never raises for bad data, so no exception
     is created in a frame that holds file content. `cast_values=False` is the framing
     pass for counting: decode, blank, short and overlong checks, no casts, and
-    each record is an empty dict.
+    each record is an empty dict. `table` names the config table: a pass that reaches the end of
+    the file hands `note_spread` the count of lines of another length than the first.
     """
     # Binary, one physical line per read: a text-mode reader decodes ahead in
     # ~8 KB chunks, so a capped read could fail on bytes past the cap and a
     # decode error could not name its real line.
     fh = handle.open_binary(open)
-    records = _records(fh, handle.display, spec, cast_values)
+    records = _records(fh, handle.display, spec, cast_values, table)
     next(records)  # prime: an unstarted generator would skip its `finally` on close()
     # Only the priming yield is None, and it was just consumed.
     return cast(Generator[dict[str, Any] | RecordFailure, None, None], records)
 
 
 def _records(
-    fh: BinaryIO, path: str, spec: FixedWidthLayout, cast_values: bool
+    fh: BinaryIO, path: str, spec: FixedWidthLayout, cast_values: bool, table: str | None
 ) -> Generator[dict[str, Any] | RecordFailure | None, None, None]:
     rendered = _render_path(path)
     line_no = 0
+    # `exact_record_width` unset: a character outside the columns must be a space, and lines of
+    # another length are counted. True adds the exact length in `_frame_failure`; False skips both.
+    outside = _outside_ranges(spec) if spec.exact_record_width is not False else None
+    lengths = _Lengths() if spec.exact_record_width is None else None
     try:
         yield None
         while True:
             raw_bytes = fh.readline()
             if raw_bytes == b"":
+                if lengths is not None:
+                    note_spread(table, lengths.spread())
                 return  # EOF
             line_no += 1
             line = _decode_line(raw_bytes)
@@ -376,6 +448,10 @@ def _records(
             if line == "":
                 continue
             failure = _frame_failure(line, spec, rendered, line_no)
+            if failure is None and outside is not None:
+                failure = _outside_failure(line, outside, rendered, line_no)
+            if failure is None and lengths is not None:
+                lengths.see(len(line), line_no)
             row: dict[str, Any] | None = {}
             if failure is None and cast_values:
                 row, failure = _parse_line(line, spec, path, line_no)
@@ -432,7 +508,7 @@ def read_fixed_width_handle(
     `table` is the config table a parse error names."""
     spec = _resolve_layout(layout, path=handle.display)
 
-    parser = iter_fixed_width_records(handle, spec)
+    parser = iter_fixed_width_records(handle, spec, table=table)
     try:
         records, failure = _collect_records(parser, max_records)
     finally:
@@ -463,17 +539,17 @@ def count_fixed_width_records(
     if stat.S_ISDIR(handle.stat().st_mode):
         raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR), handle.display)
     spec = _resolve_layout(layout, path=handle.display)
-    count, failure = _count_records(handle, spec)
+    count, failure = _count_records(handle, spec, table)
     if failure is not None:
         _raise_failure(failure, table)
     return count or 0
 
 
 def _count_records(
-    handle: FileHandle, spec: FixedWidthLayout
+    handle: FileHandle, spec: FixedWidthLayout, table: str | None
 ) -> tuple[int | None, RecordFailure | None]:
     count = 0
-    parser = iter_fixed_width_records(handle, spec, cast_values=False)
+    parser = iter_fixed_width_records(handle, spec, cast_values=False, table=table)
     try:
         for item in parser:
             if isinstance(item, RecordFailure):

@@ -42,6 +42,7 @@ from decoy_engine.execution.pipeline._stream import admit_stream_request, with_s
 from decoy_engine.execution.pipeline._subset_stage import resolve_subset
 from decoy_engine.fileaccess import FileAccess, entry_point
 from decoy_engine.profile import LazySource
+from decoy_engine.profile._fixed_width_spread import spread_scope
 from decoy_engine.progress import ProgressSink, use_progress
 from decoy_engine.secret_providers import AdmissionScope
 
@@ -140,6 +141,7 @@ def plan_run(
         AdmissionScope() as secret_scope,
         use_progress(progress) as channel,
         channel.run_scope(),
+        spread_scope(),
         stage,
     ):
         with channel.phase("resolve"):

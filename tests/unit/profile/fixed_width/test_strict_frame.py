@@ -23,7 +23,9 @@ GOOD = b"abcd xyz"
 
 
 def _layout(exact: bool | None = None) -> dict[str, Any]:
-    return {"columns": COLUMNS} if exact is None else {"columns": COLUMNS, "exact_record_width": exact}
+    return (
+        {"columns": COLUMNS} if exact is None else {"columns": COLUMNS, "exact_record_width": exact}
+    )
 
 
 def _file(tmp_path: Path, *lines: bytes) -> Path:
@@ -96,9 +98,7 @@ def test_a_whole_read_counts_the_lines_that_differ_from_the_first(tmp_path: Path
 
 
 def test_a_lazy_read_and_its_count_pass_give_the_same_numbers_once(tmp_path: Path) -> None:
-    source = FixedWidthLazySource.from_descriptor(
-        _descriptor(_file(tmp_path, *UNEVEN)), table="t"
-    )
+    source = FixedWidthLazySource.from_descriptor(_descriptor(_file(tmp_path, *UNEVEN)), table="t")
     with spread_scope() as seen:
         assert source.num_rows == 4
         assert seen == {"t": SPREAD}
@@ -115,9 +115,7 @@ def test_a_count_read_gives_the_same_numbers(tmp_path: Path) -> None:
 
 
 def test_a_lazy_read_in_small_batches_gives_the_same_numbers(tmp_path: Path) -> None:
-    source = FixedWidthLazySource.from_descriptor(
-        _descriptor(_file(tmp_path, *UNEVEN)), table="t"
-    )
+    source = FixedWidthLazySource.from_descriptor(_descriptor(_file(tmp_path, *UNEVEN)), table="t")
     with spread_scope() as seen:
         assert sum(b.num_rows for b in source.iter_batches(1)) == 4
     assert seen == {"t": SPREAD}
