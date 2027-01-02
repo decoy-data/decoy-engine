@@ -161,9 +161,7 @@ def test_validation_and_sampling_read_the_same_stats() -> None:
 def test_missing_or_null_stats_means_empty() -> None:
     snap = _exact()
     snap["columns"]["x"]["stats"] = None
-    with pytest.raises(StatisticalSpecError) as refused:
-        load_spec(_cfg(allow_real_categories=True), snapshot=snap)
-    assert refused.value.code != "statistical_snapshot_schema_mismatch"
+    assert load_spec(_cfg(allow_real_categories=True), snapshot=snap).stats == {}
 
 
 @pytest.mark.parametrize("shape", ["pairs", "text"])
