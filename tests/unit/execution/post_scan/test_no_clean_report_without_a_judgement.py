@@ -37,7 +37,7 @@ RAN_AS = {
     "mixed": "mixed",
     "out-of-core": "out_of_core",
     "sequential": "sequential",
-    "chunked": None,
+    "chunked": "full_frame",  # the chunked lane runs inside the full-frame route
 }
 for _route in ROUTES:
     for _kind in ("lazy", "resident", "loader"):
@@ -127,9 +127,18 @@ def test_a_leaking_column_is_blocked_or_refused_by_name(
         assert type(what).__name__ == "PostScanBlockedError"
         assert what.report["verdict"]["codes"] == [{"namespace": "post_scan", "code": code}]
         assert fired, "the planted mask did not run"
-        assert RAN_AS[key[0]] is None or RAN_AS[key[0]] in seen
+        assert RAN_AS[key[0]] in seen
     else:
         assert getattr(what.code, "code", what.code) == code
+
+
+@pytest.mark.parametrize("key", GAPS, ids=str)
+def test_a_deferred_loader_run_says_it_was_not_judged(
+    key: tuple[str, str, bool], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    what, _fired, _seen = _go(key, tmp_path, monkeypatch)
+    assert not isinstance(what, Exception)
+    assert "post_scan_gate_deferred" in what.quality_metrics
 
 
 @pytest.mark.xfail(

@@ -76,7 +76,7 @@ def _job(folder: Path, route: str, texts: dict[str, list[str]]) -> dict[str, Any
     return PipelineConfig.model_validate(config).model_dump()
 
 
-def _run(folder: Path, route: str, *, sink: bool = True) -> Any:
+def _run(folder: Path, route: str, *, sink: bool = True, **extra: Any) -> Any:
     config = _job(folder, route, _texts())
     found = profile_descriptors(config)
     sources = {n: build_lazy_source(n, d) for n, d in found.items()}
@@ -85,7 +85,7 @@ def _run(folder: Path, route: str, *, sink: bool = True) -> Any:
         knobs["sink"] = ParquetTransactionalSink(folder / "out")
     # The leak is a stubbed Python handler; the compiled lane would not call it.
     with without_companion():
-        return run_pipeline(config, sources, engine_version="spelling", **knobs)
+        return run_pipeline(config, sources, engine_version="spelling", **knobs, **extra)
 
 
 def _repadded(monkeypatch: pytest.MonkeyPatch) -> None:

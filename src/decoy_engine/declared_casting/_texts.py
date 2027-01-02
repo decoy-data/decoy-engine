@@ -17,8 +17,11 @@ class SourceTexts:
     """`columns` maps each table to the columns whose text to keep. `chunks` keeps the text of a
     table cast chunk by chunk too; without it only a table cast whole keeps its text."""
 
-    def __init__(self, columns: Mapping[str, Sequence[str]], *, chunks: bool) -> None:
-        self.whole = chunks
+    def __init__(
+        self, columns: Mapping[str, Sequence[str]], *, chunks: bool | Callable[[], bool]
+    ) -> None:
+        self.whole = False  # set by a route that casts a table whole
+        self._chunks = chunks if callable(chunks) else lambda: chunks  # asked at each batch
         self._columns = {t: tuple(c) for t, c in columns.items() if c}
         self._parts: dict[str, list[pa.Table]] = {}
         self._rows: dict[str, list[int]] = {}
@@ -27,7 +30,7 @@ class SourceTexts:
         """One batch of `table` as read: `offset` is the absolute row of its first row and
         `dropped` the indices within it that the cast removed."""
         names = [c for c in self._columns.get(table, ()) if c in src.column_names]
-        if not (names and self.whole):
+        if not (names and (self.whole or self._chunks())):
             return
         gone = set(dropped)
         rows = [i for i in range(src.num_rows) if i not in gone]
@@ -83,7 +86,9 @@ def text_columns(run: Any, kept: Collection[tuple[str, str]]) -> dict[str, tuple
     }
 
 
-def keep_source_texts(run: Any, kept: Collection[tuple[str, str]], *, chunks: bool) -> None:
+def keep_source_texts(
+    run: Any, kept: Collection[tuple[str, str]], *, chunks: bool | Callable[[], bool]
+) -> None:
     """Have `run` keep, from here on, the text of its `text_columns`."""
     run._texts = SourceTexts(text_columns(run, kept), chunks=chunks)
 
