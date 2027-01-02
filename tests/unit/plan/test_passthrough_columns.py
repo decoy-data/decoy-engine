@@ -134,3 +134,27 @@ def test_a_composite_provider_writes_its_head_whatever_the_strategy_says() -> No
         **KEEP,
     }
     assert _left(_config([head]), "email") == set()
+
+
+def test_the_run_registry_decides_whether_a_composite_head_is_written() -> None:
+    """The same `passthrough` on a composite head is written by the default provider and left as
+    it was when the run binds that name to a scalar one."""
+    from decoy_engine.providers_v2 import get_default_registry
+
+    registry = get_default_registry()
+    caps = registry.get_capabilities("person_first_name").model_copy(
+        update={"provider": "composite_name_email"}
+    )
+    rebound = registry.override(
+        "composite_name_email", registry.get_adapter("person_first_name"), caps
+    )
+    head = {
+        "name": "email",
+        "strategy": "passthrough",
+        "provider": "composite_name_email",
+        "provider_config": {"field": "email"},
+    }
+    config = _config([head])
+
+    assert set(passthrough_columns(config, "t", ["email"])) == set()
+    assert set(passthrough_columns(config, "t", ["email"], rebound)) == {"email"}
