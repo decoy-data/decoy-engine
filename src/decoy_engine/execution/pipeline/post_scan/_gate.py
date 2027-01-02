@@ -109,14 +109,14 @@ class PostScanGate:
         detectors: DetectorSet | None = None,
         writes: Mapping[str, TableWrites] | None = None,
         streamed: frozenset[str] | None = None,
-        collected: bool = False,
+        collected: bool | Callable[[], bool] = False,
         registry: Any = None,
         table_kinds: Mapping[str, str] | None = None,
     ) -> None:
         self._table_kinds = table_kinds or {}
         self._integrity = post_scan_integrity_requested(config)
         self._streamed = streamed  # a narrowed `stream` run checks only its own tables' keys
-        self._collected = collected
+        self._collected = collected if callable(collected) else lambda: collected
         self.required = post_scan_gate_applies(config)
         # Post-scan models loaded strictly at run start; they read resident outputs only.
         self._detectors = detectors
@@ -190,7 +190,7 @@ class PostScanGate:
             self._report_only(outputs, sources, table_kinds)
             return
         written_as_it_went = not all(name in outputs for name in table_kinds)
-        if written_as_it_went and not (self._tables.active and self._collected):
+        if written_as_it_went and not (self._tables.active and self._collected()):
             return  # the route wrote to a sink as it went; the commit reads the staged files
         suite = None
         if post_scan_integrity_requested(self._config):
