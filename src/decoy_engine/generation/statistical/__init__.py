@@ -28,6 +28,7 @@ from decoy_engine.generation.statistical._fanout import (
     fitted_reference_values,
 )
 from decoy_engine.generation.statistical._numeric_shape import add_numeric_shape
+from decoy_engine.generation.statistical._real_values import snapshot_kept_value_columns
 from decoy_engine.generation.statistical._sample import (
     DISTINCT_PARENT_CAP,
     FallbackCounts,
@@ -77,6 +78,7 @@ __all__ = [
     "sample_column",
     "scrub_cell_format",
     "select_table",
+    "snapshot_kept_value_columns",
     "spec_from_dict",
     "spec_to_dict",
     "statistical_spec_error",

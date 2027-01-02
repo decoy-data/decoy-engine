@@ -163,7 +163,7 @@ def test_exact_bad_bin_counts_are_refused() -> None:
 
 def test_a_valid_fit_round_trips_through_the_floor_checks() -> None:
     snap, stats = _fit(_prices())
-    load_spec({"name": "x"}, snapshot=snap)
+    load_spec({"name": "x", "allow_real_categories": True}, snapshot=snap)
     grid_snap, grid_stats = _fit(np.random.default_rng(1).normal(0, 1, 120))
     assert "quantile_grid" in grid_stats
     load_spec({"name": "x"}, snapshot=grid_snap)
@@ -186,7 +186,7 @@ def test_a_value_within_rounding_of_the_edge_loads() -> None:
         "counts": [1_000, 1_000],
         "dropped_count": 0,
     }
-    load_spec({"name": "x"}, snapshot=snap)
+    load_spec({"name": "x", "allow_real_categories": True}, snapshot=snap)
 
 
 def test_dp_carrier_ignores_exact_values() -> None:

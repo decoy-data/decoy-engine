@@ -69,6 +69,7 @@ from decoy_engine.generation.statistical._numeric_shape import (
     decode_numeric_shape,
     numeric_shape_withheld,
 )
+from decoy_engine.generation.statistical._real_values import real_values_refusal
 from decoy_engine.generation.statistical._sentinels import load_sentinels, restore_sentinels
 from decoy_engine.generation.statistical._snapshot_io import load_snapshot
 from decoy_engine.generation.statistical._spec_refusals import (
@@ -390,26 +391,18 @@ def load_spec(
             )
         )
 
-    if (
-        kind == "categorical"
-        and not dp_verified
-        and col_cfg.get("allow_real_categories") is not True
-    ):
-        raise_bare(
-            _refuse(
-                reasons.plan.STATISTICAL_REAL_CATEGORIES_NOT_ALLOWED,
-                config_refusal(
-                    config_position("statistical", Name(name), "allow_real_categories"),
-                    Problem.NOT_ALLOWED,
-                    hint=(
-                        "The snapshot's top_values contain REAL source values; emitting "
-                        "them requires `allow_real_categories: true` on the column "
-                        "(explicit disclosure opt-in), unless the compiler has verified "
-                        "this snapshot as an OpenDP-certified DP release"
-                    ),
-                ),
-            )
-        )
+    if kind == "numeric":  # a malformed block is refused as malformed, before its consent is asked
+        decode_numeric_shape(column_text, col_stats, carrier)
+    consent = real_values_refusal(
+        name,
+        kind,
+        col_stats,
+        dp_verified=dp_verified,
+        carrier=carrier,
+        allowed=col_cfg.get("allow_real_categories") is True,
+    )
+    if consent is not None:
+        raise_bare(_refuse(*consent))
 
     if high_cardinality and kind != "categorical":
         raise_bare(
@@ -453,9 +446,6 @@ def load_spec(
                 ),
             )
         )
-
-    if kind == "numeric":
-        decode_numeric_shape(column_text, col_stats, carrier)  # refuse a malformed block at load
 
     other_mode = str(col_cfg.get("other_mode") or "redistribute")
     if other_mode not in _OTHER_MODES:
