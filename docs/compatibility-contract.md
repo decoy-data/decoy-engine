@@ -2930,8 +2930,8 @@ output value or config key changes.
 **Pre-GA correction (one output_format on both ends of a link, LINKED-DATE, 2027-01-01).** Breaking, no
 shim: a relationship whose parent and child column do not declare the same `output_format`, or where
 only one declares one, is refused when the plan is compiled, with
-`declared_type_strategy_incompatible`. Before, the run failed, or with `error_policy: null` it emptied
-the child keys. No config key, plan hash, artifact shape, vault format or golden baseline changes.
+`declared_type_strategy_incompatible`. A job whose two ends write the key the same way joins as before.
+No config key, plan hash, artifact shape, vault format or golden baseline changes.
 
 ## Pre-GA corpus action item
 

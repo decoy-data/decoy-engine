@@ -290,5 +290,5 @@ def _check_relationships(
                     reasons.plan.DECLARED_TYPE_STRATEGY_INCOMPATIBLE,
                     config_refusal(at, Problem.MISMATCH),
                     text=_KEY_WRITTEN_TWO_WAYS,
-                    reference=f"{left[0]}.{left[1]}",
+                    reference=(left[0], left[1]),
                 )

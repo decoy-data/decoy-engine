@@ -6,6 +6,8 @@ values are made up.
 
 from __future__ import annotations
 
+import copy
+import pickle
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -14,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.plan import PlanCompileError
 from tests.acceptance._f06_support import column, config, run, text_table, write_csv
 from tests.native._declared_casting_support import (
     ONE_TABLE,
@@ -301,3 +303,28 @@ def test_a_link_with_one_declared_end_is_refused_at_compile(tmp_path: Path, decl
     with pytest.raises(PlanCompileError) as info:
         run(raw, sources)
     assert info.value.code == "declared_type_strategy_incompatible"
+
+
+def test_the_refusal_names_the_parent_when_its_table_and_column_names_are_long(
+    tmp_path: Path,
+) -> None:
+    # 64 + 1 + 64 characters: each name is valid alone, the joined text is over the name limit.
+    table, key = "p" * 64, "k" * 64
+    tables = {
+        table: ([_key(key, WRITE)], {key: _DAYS}),
+        "c": ([_key("day", None)], {"day": _DAYS}),
+    }
+    raw, sources = _link(tmp_path, tables, [(table, [key], "c", ["day"])])
+    with pytest.raises(PlanCompileError) as info:
+        run(raw, sources)
+    error = info.value
+    assert error.code == "declared_type_strategy_incompatible"
+    assert error.path == "tables.c.columns.day"
+    assert error.reference == f"{table}.{key}"
+    again = pickle.loads(pickle.dumps(error))  # noqa: S301 - our own exception
+    for restored in (copy.copy(error), copy.deepcopy(error), again):
+        assert (restored.code, restored.path, restored.reference) == (
+            error.code,
+            error.path,
+            error.reference,
+        )
