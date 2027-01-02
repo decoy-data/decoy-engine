@@ -69,7 +69,7 @@ from decoy_engine.generation.statistical._numeric_shape import (
     decode_numeric_shape,
     numeric_shape_withheld,
 )
-from decoy_engine.generation.statistical._real_values import real_values_refusal
+from decoy_engine.generation.statistical._real_values import normalised_stats, real_values_refusal
 from decoy_engine.generation.statistical._sentinels import load_sentinels, restore_sentinels
 from decoy_engine.generation.statistical._snapshot_io import load_snapshot
 from decoy_engine.generation.statistical._spec_refusals import (
@@ -261,6 +261,20 @@ def load_spec(
                 ),
             )
         )
+    col_stats = normalised_stats(col_entry.get("stats"))
+    if col_stats is None:
+        raise_bare(
+            _refuse(
+                reasons.plan.STATISTICAL_SNAPSHOT_SCHEMA_MISMATCH,
+                config_refusal(
+                    at_source,
+                    Problem.MISMATCH,
+                    hint="The snapshot column's stats must be an object",
+                ),
+            )
+        )
+    # Every reader below, and the returned spec, sees this one mapping.
+    col_entry = {**col_entry, "stats": col_stats}
     carrier, dp_refusal = dp_carrier_refusal(
         snap, col_entry, source_column, at_source, dp_verified=dp_verified
     )
@@ -356,7 +370,6 @@ def load_spec(
                 )
             )
 
-    col_stats = col_entry.get("stats") if isinstance(col_entry.get("stats"), dict) else {}
     withheld = withheld_values_refusal(
         name,
         snap,
@@ -531,7 +544,7 @@ def load_spec(
         source_column=source_column,
         kind=str(kind),
         dtype=str(col_entry.get("dtype") or ""),
-        stats=dict(col_entry.get("stats") or {}),
+        stats=col_stats,
         other_mode=other_mode,
         condition_on=condition_on,
         joint=joint,

@@ -11,16 +11,30 @@ A quantile grid is interpolated, so it carries no consent. `load_spec` refuses b
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
-from typing import Any, Final, Literal
+from typing import Any, Literal
 
 from decoy_engine import reasons
 from decoy_engine._config_text import Name, Problem, Refusal, config_position, config_refusal
+from decoy_engine.contracts.distribution_sentinels import SENTINELS_KEY
 from decoy_engine.generation.statistical._numeric_shape import EXACT_KEY
+from decoy_engine.generation.statistical._spec_refusals import is_known_carrier
 
-__all__ = ["puts_real_values_out", "real_values_refusal", "snapshot_kept_value_columns"]
+__all__ = [
+    "normalised_stats",
+    "puts_real_values_out",
+    "real_values_refusal",
+    "snapshot_kept_value_columns",
+]
 
 Kept = Literal["labels", "numbers"]
-_CARRIERS: Final = ("number", "flag", "text")
+
+
+def normalised_stats(raw: Any) -> dict[str, Any] | None:
+    """The column's `stats` as one plain dict (absent means empty), or None for any other shape.
+    Consent and sampling both read this dict, so they cannot see different numbers."""
+    if raw is None:
+        return {}
+    return dict(raw) if isinstance(raw, Mapping) else None
 
 
 def puts_real_values_out(
@@ -71,37 +85,72 @@ def real_values_refusal(
             hint=(
                 "The snapshot's exact_values hold REAL source numbers; sampling them "
                 "requires `allow_real_categories: true` on the column (explicit "
-                "disclosure opt-in), or a fit without `--include-values`, which keeps "
-                "the quantile grid only"
+                "disclosure opt-in). Add it, or choose another generator type"
             ),
         ),
     )
 
 
+def require_numbers_consent(name: Any, col_stats: Mapping[str, Any], *, allowed: bool) -> None:
+    """Refuse a fitted number column that holds `exact_values` when the column did not opt in.
+    For a generator that takes a column entry without going through `load_spec`."""
+    from decoy_engine._error_base import raise_bare
+    from decoy_engine.generation.statistical._spec import StatisticalSpecError
+
+    refusal = real_values_refusal(
+        name,
+        "numeric",
+        normalised_stats(col_stats) or {},
+        dp_verified=False,
+        carrier=None,
+        allowed=allowed,
+    )
+    if refusal is not None:
+        raise_bare(StatisticalSpecError(code=refusal[0], message=refusal[1].text))
+
+
 def snapshot_kept_value_columns(
-    snapshot: Mapping[str, Any], dp_verified: Collection[str] = ()
+    snapshot: Mapping[str, Any], dp_verified: Collection[str] | str = ()
 ) -> tuple[str, ...]:
-    """The columns of a `distribution-snapshot/v1` that keep real source values, in snapshot order:
-    labels (`top_values`), numbers (`exact_values`), and every column of a joint table that holds
-    cells. A raw fit's quantile grid is interpolated from real values and needs no consent, so it
-    is not listed. A redacted fit left none.
+    """The columns of a `distribution-snapshot/v1` that keep real source values, in the order of
+    `snapshot["columns"]`: labels (`top_values`), numbers (`exact_values`), observed sentinel
+    dates, and every column of a joint table that holds cells. A quantile grid is interpolated
+    and needs no consent, so it is not listed. A fit keeps exact numbers for a column that was
+    not flagged when it has at most 30 distinct values, each on at least 10 rows.
 
     A column is left out for DP only when its name is in `dp_verified`, the columns the compiler
-    verified as a DP release, and it records a carrier: the check generation uses. A `dp` block
-    that merely stands in the file never leaves a column out, so the list fails toward listing."""
-    kept: list[str] = []
-    for name, entry in (snapshot.get("columns") or {}).items():
-        stats = entry.get("stats") or {}
-        carrier = entry.get("carrier") if name in dp_verified else None
-        carrier = carrier if carrier in _CARRIERS else None
-        put_out = puts_real_values_out(
-            entry.get("kind"), stats, dp_verified=carrier is not None, carrier=carrier
-        )
-        if put_out == "labels" and not stats.get("top_values"):
-            put_out = None  # a redacted fit left no label
-        if put_out is not None:
-            kept.append(name)
-    for joint in snapshot.get("joints") or ():
-        if joint.get("cells"):
-            kept.extend(c for c in joint.get("columns") or () if c not in kept)
-    return tuple(kept)
+    verified as a DP release (a bare string counts as one name), and it records a carrier: the
+    check generation uses. A `dp` block that merely stands in the file never leaves a column
+    out, so the list fails toward listing."""
+    verified = {dp_verified} if isinstance(dp_verified, str) else set(dp_verified)
+    columns = snapshot.get("columns") or {}
+    joint_names = dict.fromkeys(
+        c
+        for joint in snapshot.get("joints") or ()
+        if joint.get("cells")
+        for c in joint.get("columns") or ()
+    )
+    kept = [
+        name
+        for name, entry in columns.items()
+        if name in joint_names or _keeps_values(entry, dp=name in verified)
+    ]
+    return tuple(kept) + tuple(n for n in joint_names if n not in columns)
+
+
+def _keeps_values(entry: Mapping[str, Any], *, dp: bool) -> bool:
+    stats = normalised_stats(entry.get("stats")) or {}
+    carrier = entry.get("carrier") if dp else None
+    carrier = carrier if is_known_carrier(carrier) else None
+    put_out = puts_real_values_out(
+        entry.get("kind"), stats, dp_verified=carrier is not None, carrier=carrier
+    )
+    if put_out == "labels" and not stats.get("top_values"):
+        return False  # a redacted fit left no label
+    if put_out is not None:
+        return True
+    sentinels = stats.get(SENTINELS_KEY)
+    return entry.get("kind") == "datetime" and any(
+        isinstance(s, Mapping) and (s.get("count") or 0) > 0
+        for s in (sentinels if isinstance(sentinels, list) else ())
+    )
