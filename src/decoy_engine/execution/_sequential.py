@@ -557,7 +557,6 @@ def run_sequential(
                     counts_by_trigger,
                 )
 
-                # The post-scan judges this table now, with the table it masked; no source is kept.
                 if (gate := active_gate()) is not None:
                     gate.judge_collected(table, src, out, kept, removed_rows)
                 del src
@@ -582,6 +581,8 @@ def run_sequential(
                     del ctx.group_anchor_snapshots[snap_key]
                 release_table(ctx, table)
                 exact.failed_cells.release(table)
+                if cast_run is not None:
+                    cast_run.release_table(table)  # written and judged: its cast batch goes too
 
                 # Release any parent map whose every child consumer is now done.
                 for edge in graph.edges:

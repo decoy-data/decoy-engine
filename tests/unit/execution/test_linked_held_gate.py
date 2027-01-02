@@ -41,24 +41,36 @@ _CLASSES: dict[str, dict[str, Any]] = {
 
 
 def _plant(monkeypatch: pytest.MonkeyPatch, fault: str, source: pa.Table) -> list[str]:
-    """Replace one output column at the gate's input: the child's masked key by an unknown one
-    (a broken link), or by the source values (a handler that left the column unchanged)."""
-    real = _gate.PostScanGate.run_resident
+    """Replace one output column before the output check reads it: the child's masked key by an
+    unknown one (a broken link), or the child's masked non-key column `note` by its source values
+    (a handler that left it unchanged, with every link still valid). A route that judges its
+    tables as it holds them is given the fault before the judge; the others before the check."""
     planted: list[str] = []
 
-    def broken(self: Any, outputs: Mapping[str, pa.Table], *args: Any, **kwargs: Any) -> None:
+    def plant(outputs: Mapping[str, pa.Table]) -> dict[str, pa.Table]:
         child = outputs["c"]
-        at = child.schema.get_field_index("pid")
+        name = "pid" if fault == "broken_link" else "note"
+        at = child.schema.get_field_index(name)
         values = (
             ["no-parent"] * child.num_rows
             if fault == "broken_link"
-            else source.column("pid").to_pylist()[: child.num_rows]
+            else source.column(name).to_pylist()[: child.num_rows]
         )
         planted.append(fault)
-        column = pa.array(values, child.schema.field("pid").type)
-        real(self, {**outputs, "c": child.set_column(at, "pid", column)}, *args, **kwargs)
+        column = pa.array(values, child.schema.field(name).type)
+        return {**outputs, "c": child.set_column(at, name, column)}
 
-    monkeypatch.setattr(_gate.PostScanGate, "run_resident", broken)
+    def patch(entry: str) -> None:
+        real = getattr(_gate.PostScanGate, entry)
+
+        def planted_call(self: Any, outputs: Mapping[str, pa.Table], *args: Any, **kw: Any) -> None:
+            real(self, plant(outputs), *args, **kw)
+
+        monkeypatch.setattr(_gate.PostScanGate, entry, planted_call)
+
+    patch("run_resident")
+    if fault == "unchanged":
+        patch("judge_resident")
     return planted
 
 
@@ -85,6 +97,13 @@ def test_a_planted_fault_blocks_before_anything_is_published(
 ) -> None:
     case = _CLASSES[name]
     config, tables = _linked(tmp_path, cycle=case.get("cycle", False))
+    # A masked column that is in no key, for the unchanged case to leave as it was.
+    tables["c"] = tables["c"].append_column(
+        "note", pa.array([f"note{i}" for i in range(tables["c"].num_rows)])
+    )
+    pq.write_table(tables["c"], tmp_path / "c.parquet")
+    config["tables"][1]["columns"].append({"name": "note", "strategy": "hash", "namespace": "note"})
+    config = PipelineConfig.model_validate(config).model_dump()
     if case.get("vault"):
         config["tables"][0]["columns"][0]["vault"] = True
     if case.get("filter"):
@@ -108,7 +127,12 @@ def test_a_planted_fault_blocks_before_anything_is_published(
 
     code = str(getattr(blocked.value, "code", ""))
     if isinstance(blocked.value, PostScanBlockedError):
-        assert planted == [fault]
+        assert set(planted) == {fault}
+        if fault == "unchanged":  # the finding is the column's own, and the link stays valid
+            report = blocked.value.report
+            failed = {f["column"] for f in report["policy_validation"] if f["severity"] == "fail"}
+            assert failed == {"note"}
+            assert not [f for f in report["fk_preservation"] if f["severity"] == "fail"]
     else:
         assert code in _REFUSED_BEFORE_WORK, blocked.value
         assert with_sink and fault == "unchanged"
@@ -171,7 +195,7 @@ def test_a_planted_fault_blocks_a_held_self_reference(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
     ids = [f"C{i:08d}" for i in range(2048)]
-    table = pa.table({"id": ids, "pid": ids[1:] + ids[:1]})
+    table = pa.table({"id": ids, "pid": ids[1:] + ids[:1], "note": [f"note{i}" for i in ids]})
     pq.write_table(table, tmp_path / "c.parquet")
     end = {"table": "c", "columns": ["id"]}
     link = {"table": "c", "columns": ["pid"]}
@@ -188,7 +212,8 @@ def test_a_planted_fault_blocks_a_held_self_reference(
                     "columns": [
                         {"name": n, "strategy": "hash", "namespace": "n", "vault": n == "id"}
                         for n in ("id", "pid")
-                    ],
+                    ]
+                    + [{"name": "note", "strategy": "hash", "namespace": "note"}],
                 }
             ],
             "targets": {
@@ -205,4 +230,4 @@ def test_a_planted_fault_blocks_a_held_self_reference(
     planted = _plant(monkeypatch, fault, table)
     with pytest.raises(PostScanBlockedError):
         _relaxed(config, {"c": table}, vault_writer=vault_writer_for_config(config))
-    assert planted == [fault]
+    assert set(planted) == {fault}

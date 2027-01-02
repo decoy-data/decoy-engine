@@ -312,7 +312,8 @@ class ValueOrigins:
             found.add(above)
         if not parents:
             found.add(self._declared(entry))
-            if entry is not None and has_when(entry):
+            # `row_rule` is None for a composite head, which runs without its `when:`.
+            if entry is not None and (rule := self.row_rule(*column)) and rule.when is not None:
                 found.raw = found.source = True
                 found.writers.add(_NO_RULE)
                 found.causes.add(WHEN_GATE)
