@@ -203,14 +203,11 @@ def read_fixed_width(
             blank line does not count against the cap.
 
     Returns:
-        One row per non-blank line (or `max_records` of them, if capped),
-        one column per `layout.columns` entry (in layout order), each
-        cast to its declared type. A wholly blank line (zero characters
-        once the newline is stripped) is skipped -- it carries no data to
-        lose, matching the blank-line convention of `pandas.read_csv`.
-        With no record, each column is still typed by the layout (a text
-        field is a pandas `string` column), so `pa.Table.from_pandas`
-        gives `layout_arrow_schema(layout)`, the schema of a lazy read.
+        One row per non-blank line (or `max_records` of them, if capped), one column per
+        `layout.columns` entry (in layout order), each cast to its declared type. A wholly blank
+        line is skipped, as `pandas.read_csv` does. With no record, each column is still typed by
+        the layout (a text field is a pandas `string` column), so `pa.Table.from_pandas` gives
+        `layout_arrow_schema(layout)`, the schema of a lazy read.
 
     Raises:
         TypeError: `max_records` is not an `int` (a `bool` counts as not
@@ -222,13 +219,11 @@ def read_fixed_width(
             character.
         ConfigError: `layout` is a dict that fails `FixedWidthLayout`'s
             schema validation.
-        FixedWidthParseError: a non-blank line is shorter than the
-            layout's required width (`FixedWidthLayout.record_width`), holds a
-            character that is not a space outside the declared columns
-            (`FixedWidthOutsideColumnsError`, unless `exact_record_width` is
-            false), a
-            sliced value fails its column's declared cast, or a line's
-            bytes are not valid UTF-8 (reported with that line's number).
+        FixedWidthParseError: a non-blank line is shorter than the layout's required width
+            (first, with its own code), holds a non-space character outside the declared columns
+            or lines agree in bytes but not in characters (unless `exact_record_width` is false),
+            a sliced value fails its cast, or a line is not valid UTF-8. A capped read checks only
+            the lines it reads; a run counts the whole file first.
         OSError: `path` does not exist or cannot be opened (e.g. the
             built-in `FileNotFoundError`, `PermissionError`, `IsADirectoryError`),
             or the read fails part-way. Passed through unwrapped. An open
@@ -268,8 +263,11 @@ class RecordFailure:
     kind: type[FixedWidthParseError] = FixedWidthParseError
 
 
-def _decode_line(raw_bytes: bytes) -> str | None:
+def _decode_line(raw_bytes: bytes, *, first: bool = False) -> str | None:
     """The line without its terminator, or None when it is not UTF-8.
+
+    On the first line of the file one UTF-8 byte order mark is removed, as the CSV reader's
+    `utf-8-sig` does; a second one stays in the data.
 
     Exactly one terminator is removed: `\r\n`, or `\n`. Any other carriage return stays in the
     line as a character, so `A\r\r\n` is `A\r` (text outside the columns) and a last line that
@@ -282,6 +280,7 @@ def _decode_line(raw_bytes: bytes) -> str | None:
         text = raw_bytes.decode("utf-8")
     except UnicodeDecodeError:
         return None
+    text = text.removeprefix("\ufeff") if first else text
     for end in ("\r\n", "\n"):
         if text.endswith(end):
             return text[: -len(end)]
@@ -467,7 +466,7 @@ def _records(
                     note_spread(table, lengths.spread())
                 return  # EOF
             line_no += 1
-            line = _decode_line(raw_bytes)
+            line = _decode_line(raw_bytes, first=line_no == 1)
             del raw_bytes
             if line is None:
                 message = (

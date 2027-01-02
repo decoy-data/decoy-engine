@@ -8,7 +8,9 @@ opened; this module slices, casts and decodes nothing itself.
 The schema comes from the layout, not from the data, so an empty file keeps its declared types.
 The facts come from one counting pass (framing checks only, no casts, one record in memory at a
 time). The file's identity (device, inode, size, mtime) is taken around the pass and around the
-batch read: a file replaced or edited in between is refused with `lazy_source_changed`.
+batch read: a file replaced or edited in between is refused with `lazy_source_changed`. A run counts
+the whole file first, so a whole-file refusal comes before any batch; a direct `iter_batches` call
+checks only what it has read so far.
 
 Bad data never raises where the data is held: the collectors below return the parser's value-free
 message, and the raise happens in a frame whose batch and record locals are gone.

@@ -244,3 +244,38 @@ def test_a_short_line_that_would_fit_in_bytes_names_the_byte_layout(tmp_path: Pa
     with pytest.raises(FixedWidthParseError) as too_short:
         read_fixed_width(_byte_file(tmp_path, "é\n".encode()), layout)  # 1 character, 2 bytes
     assert "byte positions" not in str(too_short.value)
+
+
+BOM = b"\xef\xbb\xbf"
+# Width 2. With the mark removed both lines are 3 bytes long, of 2 and 3 characters.
+TWO = {"columns": [{"name": "a", "start": 0, "width": 2}]}
+
+
+def test_a_byte_order_mark_is_removed_before_the_first_line_is_measured(tmp_path: Path) -> None:
+    path = _byte_file(tmp_path, BOM + "é \nab \n".encode())
+    with pytest.raises(FixedWidthBytePositionsError):
+        read_fixed_width(path, TWO)
+    lazy = FixedWidthLazySource.from_descriptor(
+        {"type": "file", "format": "fixed_width", "path": str(path), "layout": TWO}, table="t"
+    )
+    with pytest.raises(FixedWidthBytePositionsError):
+        _ = lazy.num_rows
+    with pytest.raises(FixedWidthBytePositionsError):
+        FixedWidthFileSource(path, TWO, table="t").row_count()
+
+
+def test_a_byte_order_mark_is_not_part_of_the_first_field(tmp_path: Path) -> None:
+    path = _byte_file(tmp_path, BOM + b"ab\ncd\n")
+    assert read_fixed_width(path, TWO)["a"].tolist() == ["ab", "cd"]
+    sample = FixedWidthFileSource(path, TWO, table="t").sample_frame(1)
+    assert sample["a"].tolist() == ["ab"]
+    lazy = FixedWidthLazySource.from_descriptor(
+        {"type": "file", "format": "fixed_width", "path": str(path), "layout": TWO}, table="t"
+    )
+    assert lazy.to_table().column("a").to_pylist() == ["ab", "cd"]
+
+
+def test_only_one_byte_order_mark_is_removed(tmp_path: Path) -> None:
+    path = _byte_file(tmp_path, BOM + BOM + b"ab\n")
+    frame = read_fixed_width(path, {**TWO, "exact_record_width": False})
+    assert frame["a"].tolist() == ["\ufeffa"]
