@@ -27,7 +27,12 @@ class SourceTexts:
         self._rows: dict[str, list[int]] = {}
 
     def keep(
-        self, table: str, src: pa.Table, offset: int, dropped: Sequence[int], wanted: bool | None
+        self,
+        table: str,
+        src: pa.Table,
+        offset: int,
+        dropped: Sequence[int],
+        wanted: bool | None = None,
     ) -> None:
         """One batch of `table` as read: `offset` is the absolute row of its first row and
         `dropped` the indices within it that the cast removed. `wanted` is the cast's own answer."""
