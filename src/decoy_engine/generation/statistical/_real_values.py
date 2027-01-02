@@ -95,7 +95,7 @@ def require_numbers_consent(name: Any, col_stats: Mapping[str, Any], *, allowed:
     """Refuse a fitted number column that holds `exact_values` when the column did not opt in.
     For a generator that takes a column entry without going through `load_spec`."""
     from decoy_engine._error_base import raise_bare
-    from decoy_engine.generation.statistical._spec import StatisticalSpecError
+    from decoy_engine.generation.statistical._spec import _refuse
 
     refusal = real_values_refusal(
         name,
@@ -106,7 +106,7 @@ def require_numbers_consent(name: Any, col_stats: Mapping[str, Any], *, allowed:
         allowed=allowed,
     )
     if refusal is not None:
-        raise_bare(StatisticalSpecError(code=refusal[0], message=refusal[1].text))
+        raise_bare(_refuse(*refusal))
 
 
 def snapshot_kept_value_columns(

@@ -48,6 +48,7 @@ from typing import Any
 
 from decoy_engine import reasons
 from decoy_engine._config_text import (
+    ConfigPosition,
     Expected,
     Name,
     Problem,
@@ -98,6 +99,22 @@ class StatisticalSpecError(DecoyError):
 
 def _refuse(code: str, refusal: Refusal) -> StatisticalSpecError:
     return StatisticalSpecError(code=code, message=refusal.text)
+
+
+def _entry_with_plain_stats(entry: Mapping[str, Any], at: ConfigPosition) -> dict[str, Any]:
+    """The column entry with its `stats` as one plain dict, which every later reader and the
+    returned spec share; a `stats` that is not an object is refused."""
+    stats = normalised_stats(entry.get("stats"))
+    if stats is None:
+        raise_bare(
+            _refuse(
+                reasons.plan.STATISTICAL_SNAPSHOT_SCHEMA_MISMATCH,
+                config_refusal(
+                    at, Problem.MISMATCH, hint="The snapshot column's stats must be an object"
+                ),
+            )
+        )
+    return {**entry, "stats": stats}
 
 
 @dataclass(frozen=True)
@@ -261,20 +278,8 @@ def load_spec(
                 ),
             )
         )
-    col_stats = normalised_stats(col_entry.get("stats"))
-    if col_stats is None:
-        raise_bare(
-            _refuse(
-                reasons.plan.STATISTICAL_SNAPSHOT_SCHEMA_MISMATCH,
-                config_refusal(
-                    at_source,
-                    Problem.MISMATCH,
-                    hint="The snapshot column's stats must be an object",
-                ),
-            )
-        )
-    # Every reader below, and the returned spec, sees this one mapping.
-    col_entry = {**col_entry, "stats": col_stats}
+    col_entry = _entry_with_plain_stats(col_entry, at_source)
+    col_stats = col_entry["stats"]
     carrier, dp_refusal = dp_carrier_refusal(
         snap, col_entry, source_column, at_source, dp_verified=dp_verified
     )
