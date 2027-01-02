@@ -234,17 +234,17 @@ UNDECLARED_OUTPUT_COLUMNS = _d("undeclared_output_columns", "Undeclared output c
 UNMASKED_CHECK_INCOMPLETE = _d(
     "unmasked_check_incomplete",
     "The check of unmasked columns did not finish.",
-    since=UNRELEASED,
+    since="1.58.0",
 )
 UNMASKED_EMAIL_FOUND = _d(
     "unmasked_email_found",
     "A column that goes out unmasked holds email addresses.",
-    since=UNRELEASED,
+    since="1.58.0",
 )
 UNMASKED_IBAN_FOUND = _d(
     "unmasked_iban_found",
     "A column that goes out unmasked holds IBANs.",
-    since=UNRELEASED,
+    since="1.58.0",
 )
 VALUE_REUSE_FIXED_POINT = _d("value_reuse_fixed_point", "Value reuse fixed point.")
 

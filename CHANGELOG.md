@@ -16,6 +16,101 @@ trim that drops a corrected section needs a new archive tag first.
 
 ## [Unreleased]
 
+## [0.28.38] - 2027-01-01
+
+### Fixed (post-scan output check judges each table once, GATE-PER-TABLE, 2027-01-01)
+
+With `post_scan.integrity` on, the sequential route (collected and with a sink), the resident
+full-frame route and the collected mixed route now judge each table while the run holds what it
+masked, and build the report from those results. A collected sequential or full-frame run
+copies no source table to disk and reads none again at the end; a collected mixed run casts its
+resident source once more to compare. The unified slice, out of core, the chunked and
+split full-frame routes and the other staged sinks keep the earlier check, and the key check keeps
+its private scratch copy of key columns. A run the check blocks seals no quarantine file on any
+route. A mask table with no result or no source ends the run with a named reason. A date column with an
+`output_format`, or a number such as `007`, that a mask wrote back as the source spelled it stops
+the run on these routes, in memory and with a sink. A chunked run that keeps
+its output in memory for the fidelity report keeps the source spelling for that check. A survivor
+among covered cells is reported with its share of them. A mask table supplied by a `source_loader` is
+judged on the sequential route with a sink too, on a host that can write the scratch copy the check
+needs (not Windows); elsewhere the run is reported as deferred.
+
+### Fixed (output formats in the output check, OUTPUT-COMPARE, 2027-01-01)
+
+With post-scan integrity on, a column that declares an `output_format` is compared value against
+value, so a value left as it was is found however it is written.
+
+### Added (rows set aside per table, HEALTH-ENGINE, 2027-01-01)
+
+`QuarantineSummary.rows_by_table` gives the distinct rows removed from each table, and
+`quality_metrics["quarantine"]` holds it. A caller no longer has to count them again.
+
+The recorded output of a full-frame run with a quarantine file gains only this one field.
+
+### Fixed (faults found in a code review, HEALTH-ENGINE, 2027-01-01)
+
+- `bucketize` with `declared_integer_output: null` on a column declared as a whole number compiles;
+  it stopped with a Python error. An explicit `declared_integer_output: false` now gives the plan
+  one option pair, as the serialized plan already did; the output type, values and route do not
+  change.
+- The count of short spans that `text_mask` handled is the same in chunks as in one run. The
+  `text_mask_sub_floor_span_handled` warning also carries one integer `spans.<detector>` count for
+  each detector that handled a span.
+- A starter reads `source.age` in a `when` as the column `age`, as a run does. A column that a
+  `when` compares only with text keeps its text read after a review; a column that it compares
+  with a number stays a number.
+- `profile_columns` with `sample_strategy="head"` and a row cap reads the first rows. It took random
+  rows, so its results can change.
+- The check of an aggregate's input types asks the provider registry of the caller for the columns a
+  provider writes, as the planner does. A rebound provider can remove a compile refusal that the
+  default registry gave.
+
+### Fixed (e-mail search on long text, EMAIL-LINEAR, 2027-01-01)
+
+`text_redact`, `text_mask` and every other search for e-mail addresses take time in line with the
+length of a cell. The hits do not change.
+
+`decoy_engine.detection` has three new functions: `contains_email(text)`, `contains_iban(text)` and
+`count_holding_rows(array)`, which counts the rows of a text column (a view or a dictionary of text too) that hold each kind.
+The warning codes `warning/unmasked_email_found`, `warning/unmasked_iban_found` and
+`warning/unmasked_check_incomplete` are registered; no release gives these warnings yet.
+
+### Added (which columns pass through, PASSTHROUGH-COLUMNS, 2027-01-01)
+
+`decoy_engine.verification.passthrough_columns(config, table, columns)` says which of the written
+columns of a table go out unmasked: a `passthrough` rule or no rule, a column that a `derive` makes
+among them. A foreign key column counts when the key it copies goes out unmasked. It leaves out
+a key that a masked parent key reaches, columns another rule writes, and generated tables.
+
+A column with a composite provider is written by that provider, whatever its `strategy` says. The
+check before a run and `unmask` now treat such a column as replaced instead of kept.
+
+### Changed (more linked jobs run with a notice, LINKED-NOTICE, 2027-01-01)
+
+A linked job that no bounded route can run, and whose size estimate does not confirm that it fits,
+is now held whole and says so with `route/memory_may_not_fit`. Before, it was refused: a token
+vault job, transforms on a lazy table, a size that could not be priced, or an estimate over the
+routing budget. The one refusal left for such a job is a single input table that the engine can
+see, before reading it, is larger than the memory limit. A table already in memory, or one the
+resident fallback has read whole, is not judged that way.
+
+This applies when the engine can read every table itself, byte-estimate routing is on (the
+default) and the memory limit of the machine is known. A job with a `source_loader`, with
+`byte_estimate_routing=False` or with no known limit is refused as before. A job that ran before
+is judged as before: a priced key cycle over lazy tables is still refused when its tables together
+are over the limit. A vault job of a key cycle that the resident fallback reads whole now runs
+with the notice, also when its tables together are over the limit. The `full_frame_reject_rows`
+rule is unchanged.
+
+### Changed (linked jobs with declared types stream to a checking sink, LINKED-TYPED, 2027-01-01)
+
+A linked job with a declared `string`, `integer` or `date` type on a column that is not a key, or a
+`redact` column with a number as its replacement, now streams to a sink that asks for its written
+keys to be checked. Before, such a job was kept on the resident path. The types, values, empty
+cells and cast counts are those of the resident run. One difference: a column that is empty in
+every row and redacted with a number has the number's type (`int64` or `float64`) in Parquet
+where a resident run gives `null`.
+
 ## [0.28.37] - 2027-01-01
 
 ### Breaking for consumers
@@ -356,55 +451,5 @@ or column name only when it is a plain name, and `<name>` otherwise. A plain nam
 before. A name longer than 128 characters or with a character that does not print is shown as `<name>` too.
 The fixed-width writer's missing, extra and duplicate column lists follow the same rule. A strict file handle's `display` hides such a name the same way, so reader messages that
 print it do too. `ScanSourceError.table` holds the name as shown.
-
-## [0.28.28] - 2026-12-30
-
-### Changed (faster own-value check for text columns, OWN-VALUE-SPEED, 2026-12-30)
-
-Masking a text column with `faker` is faster. The check that a masked value differs from the row's
-own source value now runs in bulk for plain text, instead of one row at a time in Python. A
-10-million-row job with six `faker` columns takes less than half the time. The masked values are
-the same as before, byte for byte. Text with non-ASCII characters, number-like text, odd spacing
-or control characters is still checked one row at a time.
-
-### Fixed (names in config refusals, NAMES, 2026-12-30)
-
-A config refusal shows a table, column or reference name only when it is a plain name, and
-`<name>` or only its position otherwise. A plain name is shown as before.
-A problem's location stops before a key that is not a plain name, at its parent (`sources`).
-
-### Fixed (functions in a masked table's filter and derive, F04, 2026-12-30)
-
-A `filter` or `derive` of a masked table has no `concat()`, `if()`, `case_when()`, `slice()` or
-`days_between()`. Each is refused before the run, with a text that says what to write: join text with `+`, keep part of a text with the `truncate`
-strategy, change only some rows with a rule's `when:`. None of them ran there before.
-A refused expression of a `derived` column gives one error with a fixed text.
-
-### Fixed (the column type that a scan shows, F14, 2026-12-30)
-
-A saved scan showed `mixed` for a text column with an empty cell and for a Parquet decimal
-column. It now shows `string`, `decimal` or `boolean`. Profiling, detection and `init` work as
-before.
-
-### Fixed (pre-run refusals say what to change, F09, 2026-12-30)
-
-The texts for a CSV source without `has_header`, for a listed column that the source does not
-have and for a `post_scan` setting that has no effect now say what to change. The refusal for a
-missing column carries its place as the error's `path`.
-The path gives, by list positions, where the config declares the column: its `columns` entry, a `drop_column`
-transform or a relationship child.
-
-### Fixed (where a generate column is refused, F07, 2026-12-30)
-
-A config refusal about a generate column now ends with the table and column names. A name that
-is not a plain name, such as a connection string, is left out. A `reference`
-column that names a table or column the config does not have is refused at
-`tables[i].generate_columns[j]`, where the refusal had no location.
-
-### Fixed (single quotes in a generate column, F03, 2026-12-30)
-
-A `derived` column's expression reads text in single quotes, such as
-`concat(tier, '-', customer_id)`, as `when:` and `where` do. Single quotes hold the text as
-written, with no quote and no backslash in it. Write such a text in double quotes.
 
 [Unreleased]: https://github.com/decoy-data/decoy-engine/compare/v0.28.35...HEAD

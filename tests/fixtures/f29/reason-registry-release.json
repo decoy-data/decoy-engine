@@ -1,7 +1,7 @@
 {
   "format_version": 2,
-  "registry_version": "1.57.0",
-  "baseline_ceiling": "1.57.0",
+  "registry_version": "1.58.0",
+  "baseline_ceiling": "1.58.0",
   "identities": [
     {
       "namespace": "config",
@@ -29126,6 +29126,57 @@
     },
     {
       "namespace": "warning",
+      "code": "unmasked_check_incomplete",
+      "fields": {
+        "code": "372557fd06f59a9dd4cafd8d1fc3d39b183b254aa47d8393412f1748bf054bbc",
+        "context": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "deprecated_in": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "kind": "c94f9df6f3f7bc69e76a374ce4cd3e5d8766f2145a742ccb34d26e1954efd067",
+        "namespace": "c94f9df6f3f7bc69e76a374ce4cd3e5d8766f2145a742ccb34d26e1954efd067",
+        "owner": "5ff0c0b2f59479409299e2a8d3a6b42c3ab4a92dc9e4d80fcb848f9a0c1fa10f",
+        "replaced_by": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "rules": "ff6289444bef2e3738dd1f281a58964fd294d7f29da6395299a68e40f418bf10",
+        "since": "c508312a6db71780f80026f9f2351a3f9d0d38a0f8445a12a0f5496660fe3319",
+        "summary": "73c2391b9594270cbdce8a04b388f6321e00464fbbf0ae1b117a3f76a1f46729",
+        "symbol": "1841ed7b3e92a6dd35c4774c24b187ca46e6ec934cec31ae2e97dc0256a9dae6"
+      }
+    },
+    {
+      "namespace": "warning",
+      "code": "unmasked_email_found",
+      "fields": {
+        "code": "8115139a2e2b71201163e6b73720aad7856091a0792cbd12eaa729b77cac993d",
+        "context": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "deprecated_in": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "kind": "c94f9df6f3f7bc69e76a374ce4cd3e5d8766f2145a742ccb34d26e1954efd067",
+        "namespace": "c94f9df6f3f7bc69e76a374ce4cd3e5d8766f2145a742ccb34d26e1954efd067",
+        "owner": "5ff0c0b2f59479409299e2a8d3a6b42c3ab4a92dc9e4d80fcb848f9a0c1fa10f",
+        "replaced_by": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "rules": "ff6289444bef2e3738dd1f281a58964fd294d7f29da6395299a68e40f418bf10",
+        "since": "c508312a6db71780f80026f9f2351a3f9d0d38a0f8445a12a0f5496660fe3319",
+        "summary": "a28941d7c5b9e93a4c3a8a7eaee794478a894aee7844c1afe5c43ab2bc33357c",
+        "symbol": "75b2b7c51d9cb0957c6b480461085bdd68888976f1e97dfca7be91686d370b35"
+      }
+    },
+    {
+      "namespace": "warning",
+      "code": "unmasked_iban_found",
+      "fields": {
+        "code": "216a78d0287acf10049b30677319da15c85fefc2ea98d0e39c6f7a931929cc92",
+        "context": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "deprecated_in": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "kind": "c94f9df6f3f7bc69e76a374ce4cd3e5d8766f2145a742ccb34d26e1954efd067",
+        "namespace": "c94f9df6f3f7bc69e76a374ce4cd3e5d8766f2145a742ccb34d26e1954efd067",
+        "owner": "5ff0c0b2f59479409299e2a8d3a6b42c3ab4a92dc9e4d80fcb848f9a0c1fa10f",
+        "replaced_by": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "rules": "ff6289444bef2e3738dd1f281a58964fd294d7f29da6395299a68e40f418bf10",
+        "since": "c508312a6db71780f80026f9f2351a3f9d0d38a0f8445a12a0f5496660fe3319",
+        "summary": "6c7517ec36a854763a4d1f2d274dfd1a9ba86ee862e0f5fc5ffea3ac7bfae24f",
+        "symbol": "42cf2302aae3a86d0a4f5b749655f6fe6a3e6366c2f8bc397f4a6f6935031bef"
+      }
+    },
+    {
+      "namespace": "warning",
       "code": "validator_skip_missing_column",
       "fields": {
         "code": "6293edb0446c8da13e8e829c53a5d6796a55bf7ed76237d2aa78c1a38532ee45",
@@ -29234,6 +29285,7 @@
     "1.54.0": 1,
     "1.55.0": 3,
     "1.56.0": 2,
-    "1.57.0": 1
+    "1.57.0": 1,
+    "1.58.0": 3
   }
 }
