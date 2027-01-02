@@ -1,4 +1,10 @@
 {
+  "0.28.39": {
+    "The `distribution` generator now asks for `allow_real_catego": "the Breaking bullet on the `distribution` generator covers it",
+    "`start` and `width` of a fixed-width column count characters": "the Breaking bullet on byte-position files covers it",
+    "`exact_record_width: true` keeps its meaning and also applie": "the Breaking bullets on `exact_record_width` and the byte order mark cover it",
+    "A generated `statistical` number column whose snapshot holds": "the Breaking bullet on `exact_values` and `allow_real_categories` covers it"
+  },
   "0.28.38": {
     "A relationship whose parent and child column do not declare ": "the Breaking bullet on a link with unequal output_format values covers it",
     "A linked job that no bounded route can run, and whose size e": "a lifted refusal: the run it names as refused now works; no run that worked before fails",
