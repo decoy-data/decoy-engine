@@ -101,8 +101,10 @@ def _refuse(code: str, refusal: Refusal) -> StatisticalSpecError:
     return StatisticalSpecError(code=code, message=refusal.text)
 
 
-def _entry_with_plain_stats(entry: Mapping[str, Any], at: ConfigPosition) -> dict[str, Any]:
-    """The column entry with its `stats` as one plain dict, which every later reader and the
+def _entry_with_plain_stats(
+    entry: Mapping[str, Any], at: ConfigPosition
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The column entry with its `stats` as one plain dict (also returned), which every later reader and the
     returned spec share; a `stats` that is not an object is refused."""
     stats = normalised_stats(entry.get("stats"))
     if stats is None:
@@ -114,7 +116,7 @@ def _entry_with_plain_stats(entry: Mapping[str, Any], at: ConfigPosition) -> dic
                 ),
             )
         )
-    return {**entry, "stats": stats}
+    return {**entry, "stats": stats}, stats
 
 
 @dataclass(frozen=True)
@@ -278,8 +280,7 @@ def load_spec(
                 ),
             )
         )
-    col_entry = _entry_with_plain_stats(col_entry, at_source)
-    col_stats = col_entry["stats"]
+    col_entry, col_stats = _entry_with_plain_stats(col_entry, at_source)
     carrier, dp_refusal = dp_carrier_refusal(
         snap, col_entry, source_column, at_source, dp_verified=dp_verified
     )
