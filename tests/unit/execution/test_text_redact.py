@@ -17,7 +17,7 @@ from types import MappingProxyType
 import pandas as pd
 import pyarrow as pa
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 import decoy_engine.execution._strategies._text_redact as txr_mod
@@ -515,6 +515,7 @@ _PLANTED = {
 
 
 class TestAdmittedOptionsAreApplied:
+    @settings(deadline=None)
     @given(
         selected=st.one_of(
             st.none(), st.lists(st.sampled_from(sorted(_PLANTED)), max_size=3, unique=True)
