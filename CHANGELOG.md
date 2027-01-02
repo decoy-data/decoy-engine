@@ -21,14 +21,18 @@ trim that drops a corrected section needs a new archive tag first.
 ### Breaking for consumers
 
 - a link whose two columns do not declare the same `output_format`, or where only one declares one, is refused when the plan is compiled (`declared_type_strategy_incompatible`).
+- a column that is empty in every row and redacted with a number has the number's type (`int64` or `float64`) in a Parquet file of a streamed linked job; a resident run gives `null`.
+- with `post_scan.integrity` on, a date column with an `output_format`, or a number such as `007`, that a mask wrote back as the source spelled it stops the run on the sequential, full-frame and collected mixed routes.
+- `profile_columns` with `sample_strategy="head"` and a row cap reads the first rows, so its results can change.
+- `decoy_engine.verification.passthrough_columns`, the check before a run and `unmask` treat a column with a composite provider as replaced, whatever its `strategy` says.
 
 ### Changed (output_format on the two ends of a link, LINKED-DATE, 2027-01-01)
 
 A relationship whose parent and child column do not declare the same `output_format`, or where only
 one of them declares one, is refused at compile with `declared_type_strategy_incompatible`. The
 error names the child column and, as its reference, the parent table and column. Give both columns
-the same `output_format`, or give neither one. Before, such a job failed during the run, or with
-`error_policy: null` emptied the child keys.
+the same `output_format`, or give neither one. A job whose two ends write the key the same way
+joins as before.
 
 ### Fixed (post-scan output check judges each table once, GATE-PER-TABLE, 2027-01-01)
 
