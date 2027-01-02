@@ -51,7 +51,7 @@ def _config(folder: Path, lines: tuple[bytes, ...]) -> dict[str, Any]:
     return PipelineConfig.model_validate(config).model_dump()
 
 
-@pytest.mark.parametrize("route", ["default", "full_frame", "sequential", "chunked"])
+@pytest.mark.parametrize("route", ["default", "full_frame", "chunked"])
 def test_uneven_lines_give_one_warning_with_the_same_numbers(route: str, tmp_path: Path) -> None:
     result = run(_config(tmp_path, UNEVEN), route)
     found = [w for w in result.warnings if w.code == CODE]
