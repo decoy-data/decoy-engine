@@ -6,6 +6,8 @@ values are made up.
 
 from __future__ import annotations
 
+import copy
+import pickle
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -303,25 +305,26 @@ def test_a_link_with_one_declared_end_is_refused_at_compile(tmp_path: Path, decl
     assert info.value.code == "declared_type_strategy_incompatible"
 
 
-def test_the_refusal_names_the_parent_when_its_table_and_column_names_are_long() -> None:
+def test_the_refusal_names_the_parent_when_its_table_and_column_names_are_long(
+    tmp_path: Path,
+) -> None:
     # 64 + 1 + 64 characters: each name is valid alone, the joined text is over the name limit.
-    from decoy_engine.plan._checks_declared_casting import compile_declared_casting_contract
-
     table, key = "p" * 64, "k" * 64
-    raw = {
-        "tables": [
-            {"name": table, "columns": [{**date_column(), "name": key}]},
-            {"name": "child", "columns": [{**date_column(None), "name": "day"}]},
-        ],
-        "relationships": [
-            {
-                "parent": {"table": table, "columns": [key]},
-                "children": [{"table": "child", "columns": ["day"]}],
-            }
-        ],
+    tables = {
+        table: ([_key(key, WRITE)], {key: _DAYS}),
+        "c": ([_key("day", None)], {"day": _DAYS}),
     }
+    raw, sources = _link(tmp_path, tables, [(table, [key], "c", ["day"])])
     with pytest.raises(PlanCompileError) as info:
-        compile_declared_casting_contract(raw)
-    assert info.value.code == "declared_type_strategy_incompatible"
-    assert info.value.path == "tables.child.columns.day"
-    assert info.value.reference == f"{table}.{key}"
+        run(raw, sources)
+    error = info.value
+    assert error.code == "declared_type_strategy_incompatible"
+    assert error.path == "tables.c.columns.day"
+    assert error.reference == f"{table}.{key}"
+    again = pickle.loads(pickle.dumps(error))  # noqa: S301 - our own exception
+    for restored in (copy.copy(error), copy.deepcopy(error), again):
+        assert (restored.code, restored.path, restored.reference) == (
+            error.code,
+            error.path,
+            error.reference,
+        )

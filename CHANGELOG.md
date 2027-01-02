@@ -22,9 +22,11 @@ trim that drops a corrected section needs a new archive tag first.
 
 - a link whose two columns do not declare the same `output_format`, or where only one declares one, is refused when the plan is compiled (`declared_type_strategy_incompatible`).
 - a column that is empty in every row and redacted with a number has the number's type (`int64` or `float64`) in a Parquet file of a streamed linked job; a resident run gives `null`.
-- with `post_scan.integrity` on, a date column with an `output_format`, or a number such as `007`, that a mask wrote back as the source spelled it stops the run on the sequential, full-frame and collected mixed routes.
+- with `post_scan.integrity` on, a date column with an `output_format`, or a number such as `007`, that a mask wrote back as the source spelled it stops the run on the sequential, full-frame and collected mixed routes. A run with a `source_loader` is checked on the sequential route only on a host that can write the check's scratch copy; on Windows it is deferred.
 - `profile_columns` with `sample_strategy="head"` and a row cap reads the first rows, so its results can change.
 - `decoy_engine.verification.passthrough_columns`, the check before a run and `unmask` treat a column with a composite provider as replaced, whatever its `strategy` says.
+- the check of an aggregate's input types asks the provider registry of the caller, so a rebound provider can remove a compile refusal that the default registry gave.
+- the warning `text_mask_sub_floor_span_handled` carries `spans.<detector>` keys in its detail besides `by_detector`.
 
 ### Changed (output_format on the two ends of a link, LINKED-DATE, 2027-01-01)
 
