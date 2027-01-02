@@ -2925,6 +2925,12 @@ notice before it takes this version: print the event, show `RoutePlan.memory` wh
 any text for `fk_sequential_fit_unverified`. Known limits: `explain_pipeline` reads what it read before, which with the resident fallback includes the whole table. The notice can come after the pandas copy a resident transform makes. A mixed generate-and-mask job and a sequential job without a sink are not priced for the output they keep. The price counts characters where text takes more than one byte for each, and it may read a Parquet footer a second time. No plan hash, artifact shape,
 output value or config key changes.
 
+**Pre-GA correction (one output_format on both ends of a link, LINKED-DATE, 2027-01-01).** Breaking, no
+shim: a relationship whose parent and child column do not declare the same `output_format`, or where
+only one declares one, is refused when the plan is compiled, with
+`declared_type_strategy_incompatible`. Before, the run failed, or with `error_policy: null` it emptied
+the child keys. No config key, plan hash, artifact shape, vault format or golden baseline changes.
+
 ## Pre-GA corpus action item
 
 The cross-version compatibility corpus (§6) exists and runs in CI, covering
