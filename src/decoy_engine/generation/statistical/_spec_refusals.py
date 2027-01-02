@@ -27,6 +27,11 @@ from decoy_engine.profiling import (
 )
 
 
+def is_known_carrier(carrier: Any) -> bool:
+    """The one list of DP carriers a statistical column can record."""
+    return carrier in ("number", "flag", "text")
+
+
 def _snapshot_declares_flag(
     snap: Mapping[str, Any], col_entry: Mapping[str, Any], source_column: str
 ) -> bool:
@@ -169,7 +174,7 @@ def dp_carrier_refusal(
     """
     if dp_verified:
         carrier = col_entry.get("carrier")
-        if carrier in ("number", "flag", "text"):
+        if is_known_carrier(carrier):
             return carrier, None
         return None, (
             reasons.plan.STATISTICAL_DP_CARRIER_INVALID,

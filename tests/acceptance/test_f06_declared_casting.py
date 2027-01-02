@@ -232,13 +232,18 @@ def test_a9_overlong_fixed_width_row_is_a_framing_error_not_a_misleading_cast_er
     assert "0071" not in str(exc.value)
 
 
-def test_a9_layout_without_exact_width_is_unchanged_for_legacy_files(tmp_path: Path) -> None:
+def test_a9_layout_without_exact_width_refuses_text_past_its_columns(tmp_path: Path) -> None:
     from decoy_engine import read_fixed_width
+    from decoy_engine.errors import FixedWidthOutsideColumnsError
 
-    layout = {"columns": [{"name": "a", "start": 0, "width": 2, "type": "str"}]}
+    columns = [{"name": "a", "start": 0, "width": 2, "type": "str"}]
     path = tmp_path / "t.txt"
     path.write_text("abcd\n", encoding="utf-8")
-    assert read_fixed_width(path, layout)["a"].tolist() == ["ab"]
+    with pytest.raises(FixedWidthOutsideColumnsError):
+        read_fixed_width(path, {"columns": columns})
+    # `false` is the legacy reading: the extra characters are ignored.
+    legacy = read_fixed_width(path, {"columns": columns, "exact_record_width": False})
+    assert legacy["a"].tolist() == ["ab"]
 
 
 def test_fixed_width_source_with_declared_columns_requires_exact_record_width(

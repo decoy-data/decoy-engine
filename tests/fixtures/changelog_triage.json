@@ -1,4 +1,10 @@
 {
+  "0.28.39": {
+    "The `distribution` generator now asks for `allow_real_catego": "the Breaking bullet on the `distribution` generator covers it",
+    "`start` and `width` of a fixed-width column count characters": "the Breaking bullet on byte-position files covers it",
+    "`exact_record_width: true` keeps its meaning and also applie": "the Breaking bullets on `exact_record_width` and the byte order mark cover it",
+    "A generated `statistical` number column whose snapshot holds": "the Breaking bullet on `exact_values` and `allow_real_categories` covers it"
+  },
   "0.28.38": {
     "A relationship whose parent and child column do not declare ": "the Breaking bullet on a link with unequal output_format values covers it",
     "A linked job that no bounded route can run, and whose size e": "a lifted refusal: the run it names as refused now works; no run that worked before fails",
@@ -17,11 +23,6 @@
   "0.28.30": {
     "An input fingerprint of an evidence record can carry `format": "a new optional pair of keys; only a reader from before this change withholds or refuses a record that uses them, and no existing record changes",
     "`decoy/atomic_write_failed` is a registered reason. The engi": "a new registered reason that the engine does not raise"
-  },
-  "0.28.29": {
-    "A validated or compiled config, source headers, names files,": "the Breaking bullet on a name that begins with a password URL covers it",
-    "An interrupt that arrives while a failed run removes its sta": "a fix: the interrupt is still raised, after the removal has ended",
-    "A vault does not record which run wrote a file, so `unmask_p": "the Breaking bullets on `vault_origin` and on the status `vault_reversed` cover it"
   },
   "0.28.33": {
     "A hard memory cap on the isolated worker needs Linux. On mac": "the Breaking bullet on `run_pipeline_isolated` with `mem_cap_bytes` covers it"

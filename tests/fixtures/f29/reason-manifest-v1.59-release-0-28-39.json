@@ -1,0 +1,111 @@
+{
+  "entries": [
+    {
+      "code": "statistical_real_numbers_not_allowed",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "plan",
+      "owner": "StatisticalSpecError",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "configuration",
+          "phase": "compile",
+          "retry": "configuration_repair",
+          "severity": "error"
+        }
+      ],
+      "since": "1.59.0",
+      "summary": "Statistical real numbers not allowed.",
+      "symbol": "STATISTICAL_REAL_NUMBERS_NOT_ALLOWED"
+    },
+    {
+      "code": "fixed_width_byte_positions",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "runtime",
+      "owner": "decoy_engine.declared_casting",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "execution",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "unknown",
+          "retry": "never",
+          "severity": "error"
+        }
+      ],
+      "since": "1.59.0",
+      "summary": "Every line of a fixed-width file has the same length in bytes but not in characters, so the file looks written by byte positions. Layout positions count characters. Save the file with positions in characters, or in a one-byte encoding converted to UTF-8 by position.",
+      "symbol": "FIXED_WIDTH_BYTE_POSITIONS"
+    },
+    {
+      "code": "fixed_width_outside_columns_not_blank",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "failure",
+      "namespace": "runtime",
+      "owner": "decoy_engine.declared_casting",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "execution",
+          "phase": "resolve",
+          "retry": "never",
+          "severity": "error"
+        },
+        {
+          "outcome": "execution",
+          "phase": "unknown",
+          "retry": "never",
+          "severity": "error"
+        }
+      ],
+      "since": "1.59.0",
+      "summary": "A fixed-width line holds a character that is not a space before the first column, between two columns or after the last one. A value may have shifted out of its column. Fix the line or the layout, declare the extra field as a column, or set exact_record_width to false.",
+      "symbol": "FIXED_WIDTH_OUTSIDE_COLUMNS_NOT_BLANK"
+    },
+    {
+      "code": "fixed_width_line_lengths_differ",
+      "context": [],
+      "deprecated_in": null,
+      "kind": "warning",
+      "namespace": "warning",
+      "owner": "QualityWarning",
+      "replaced_by": null,
+      "rules": [
+        {
+          "outcome": "findings",
+          "phase": "mask",
+          "retry": "never",
+          "severity": "warning"
+        },
+        {
+          "outcome": "findings",
+          "phase": "generate",
+          "retry": "never",
+          "severity": "warning"
+        },
+        {
+          "outcome": "findings",
+          "phase": "finalize",
+          "retry": "never",
+          "severity": "warning"
+        }
+      ],
+      "since": "1.59.0",
+      "summary": "Lines of a fixed-width source differ in length from its first line. A value may have shifted into the next column.",
+      "symbol": "FIXED_WIDTH_LINE_LENGTHS_DIFFER"
+    }
+  ],
+  "event_schema_version": 1,
+  "reason_schema_version": 1,
+  "registry_version": "1.59.0"
+}

@@ -15,6 +15,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    SerializerFunctionWrapHandler,
     StrictBool,
     StrictFloat,
     StrictInt,
@@ -22,6 +23,7 @@ from pydantic import (
     StringConstraints,
     ValidationError,
     field_validator,
+    model_serializer,
     model_validator,
 )
 from pydantic_core import InitErrorDetails, PydanticCustomError
@@ -69,7 +71,24 @@ class ExportLayout(_Model):
     manifest still reads; export proves a layout against this model instead."""
 
     columns: Annotated[tuple[LayoutColumn, ...], Field(min_length=1)]
+    # Unset, true and false are three different settings, so an absent key stays absent.
     exact_record_width: StrictBool = False
+
+
+class InputExportLayout(ExportLayout):
+    """The layout of an INPUT of a run. It is the config's own layout, where `exact_record_width`
+    is true, false or unset, and an unset setting stays absent. An output layout describes a file
+    that was written, so it keeps the explicit `false` of `ExportLayout`."""
+
+    # Unset, true and false are three different settings, so an absent key stays absent.
+    exact_record_width: StrictBool | None = None  # type: ignore[assignment]
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_width(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if data.get("exact_record_width") is None:
+            data.pop("exact_record_width", None)
+        return data
 
 
 class OutputFingerprint(FileFingerprint):
@@ -96,10 +115,25 @@ class Timing(_Model):
     peak_memory_delta_kb: Number | None
 
 
-class Strategy(_Model):
+class _StrategyRules(SharedRules):
+    """The rule of `conditional`, run by the write model and the decoder's read model."""
+
+    @field_validator("conditional", mode="after", check_fields=False)
+    @classmethod
+    def _conditional_is_said(cls, value: Any) -> Any:
+        # Runs only when the key is present, so an explicit null is refused here.
+        if value is None:
+            raise PydanticCustomError("conditional_value", "conditional is true or false")
+        return value
+
+
+class Strategy(_Model, _StrategyRules):
     table: Name
     column: Name
     strategy: Name
+    # Whether the configured rule has a `when`. Additive: absent says "not recorded" and stays
+    # absent, so an older record keeps its bytes; it is never given a stored default.
+    conditional: StrictBool | None = None
 
 
 class _BindingRules(SharedRules):

@@ -584,7 +584,7 @@
   },
   "src/decoy_engine/generation/statistical/_spec.py::load_spec::lines": {
    "reason": "over the limit when the code-health ratchet was recorded (2026-12-29); may only shrink",
-   "max": 356
+   "max": 345
   },
   "src/decoy_engine/generation/stream/_whole_column.py::table_column_values::params": {
    "reason": "over the limit when the code-health ratchet was recorded (2026-12-29); may only shrink",

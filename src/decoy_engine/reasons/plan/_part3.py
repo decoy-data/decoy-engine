@@ -71,6 +71,7 @@ __all__ = [
     "STATISTICAL_KIND_UNSUPPORTED",
     "STATISTICAL_OTHER_MODE_INVALID",
     "STATISTICAL_REAL_CATEGORIES_NOT_ALLOWED",
+    "STATISTICAL_REAL_NUMBERS_NOT_ALLOWED",
     "STATISTICAL_SNAPSHOT_INDEX_OUT_OF_RANGE",
     "STATISTICAL_SNAPSHOT_SCHEMA_MISMATCH",
     "STATISTICAL_SNAPSHOT_UNREADABLE",
@@ -100,6 +101,11 @@ STATISTICAL_OTHER_MODE_INVALID = _d(
 )
 STATISTICAL_REAL_CATEGORIES_NOT_ALLOWED = _d(
     "statistical_real_categories_not_allowed", "Statistical real categories not allowed."
+)
+STATISTICAL_REAL_NUMBERS_NOT_ALLOWED = _d(
+    "statistical_real_numbers_not_allowed",
+    "Statistical real numbers not allowed.",
+    since="1.59.0",
 )
 STATISTICAL_SNAPSHOT_INDEX_OUT_OF_RANGE = _d(
     "statistical_snapshot_index_out_of_range", "Statistical snapshot index out of range."

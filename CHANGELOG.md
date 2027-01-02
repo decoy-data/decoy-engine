@@ -16,6 +16,48 @@ trim that drops a corrected section needs a new archive tag first.
 
 ## [Unreleased]
 
+## [0.28.39] - 2027-01-02
+
+### Breaking for consumers
+
+- the `distribution` generator refuses a numeric snapshot that holds a non-null `exact_values` block, at the top level or under `stats`, unless the column sets `allow_real_categories: true`
+- `exact_record_width` of a fixed-width layout is `true`, `false` or unset (`FixedWidthLayout.exact_record_width`), and an unset layout now refuses text outside its columns
+- one UTF-8 byte order mark at the start of a fixed-width file is removed in every mode before the first line is cut, so every field of that first line can change; and only one `\r\n` or `\n` is removed as a line end, so a further `\r` is data and may now be refused
+- a fixed-width file whose non-blank lines all have one length in bytes but more than one length in characters is refused as possibly laid out by byte positions (`fixed_width_byte_positions`) when `exact_record_width` is unset (`true` reports the line length first, `false` does not check); `start` and `width` count characters
+- generating a `statistical` number column whose snapshot holds a non-null `exact_values` block needs `allow_real_categories: true` on the column, and a snapshot column whose `stats` is neither missing, null nor an object is refused
+
+### Changed (the distribution generator asks for the same consent, FIT-REAL-NUMBERS, 2027-01-02)
+
+The `distribution` generator now asks for `allow_real_categories: true` when the numeric snapshot
+it samples holds a non-null `exact_values` block, whether its fields sit under `stats` or at the
+top level, and refuses with `plan/statistical_real_numbers_not_allowed` otherwise. A snapshot with
+only a histogram is generated as before.
+
+### Changed (fixed-width framing checks, FIXED-WIDTH-FRAME, 2027-01-02)
+
+A fixed-width source now checks its lines by default. With `exact_record_width` unset, every character before the first column, in a gap between two columns, or after the last column, must be a space. A line that breaks this stops the run before anything is published, with `runtime/fixed_width_outside_columns_not_blank`; the message names the file, the line and the position, and never the character. The run also adds one `warning/fixed_width_line_lengths_differ` warning for each table whose lines differ in length from its first line. It gives how many lines differ and the number of the first one, and says a value may have shifted into the next column. The count is that of a complete pass and is the same for a whole read, a bounded read and the row count, and a run lists the warning once.
+
+`start` and `width` of a fixed-width column count characters of the decoded UTF-8 line, and the layout docs now say so. A file whose lines all have the same length in bytes but differ in characters is refused, when `exact_record_width` is unset, as a file that may be laid out by byte positions (optional trailing spaces can give the same pattern), before anything is published with `runtime/fixed_width_byte_positions`, which names the first line whose length in characters differs and how to save the file. The check compares one byte length with several character lengths, so a single line, or a file whose lines have one character length, has nothing to compare. A line shorter than the layout is refused first in every mode. A short line whose length in bytes would fit the layout says the file may have been written by byte positions. Lines whose trailing blanks were cut usually differ in bytes, so then only the length warning applies. One UTF-8 byte order mark at the start of the file is removed before the first line is cut. One line end, `\r\n` or `\n`, is removed from each line; any other carriage return is a character of the line, so a line that ends in a lone `\r` or in `\r\r\n` may now be refused.
+
+`exact_record_width: true` keeps its meaning and also applies the outside-columns check; it reports a short or overlong line first, and the byte-position check is made only when the setting is unset. `exact_record_width: false` turns these checks off. One UTF-8 byte order mark at the start of the file is removed in every mode, so every field of the first line of a file that starts with one can change. A line shorter than the layout is refused in every case. A file that has text in a gap or after the last column needs a column for it or `exact_record_width: false`.
+
+### Changed (generating kept real numbers needs consent, FIT-REAL-NUMBERS, 2027-01-02)
+
+A generated `statistical` number column whose snapshot holds `exact_values` (the observed numbers
+of a column with few distinct values) now needs `allow_real_categories: true`, as a text label
+does. Without it the config is refused at validate with `plan/statistical_real_numbers_not_allowed`.
+A column fitted as a quantile grid, and a column of a DP release, need nothing. A plain
+`decoy fit` can keep exact values for an unflagged column (at most 30 distinct values, each on
+at least 10 rows); what counts is whether the column holds a non-null `exact_values` block. A
+missing or null `stats` means empty; any other shape that is not an object is refused with
+`plan/statistical_snapshot_schema_mismatch`. The new `snapshot_kept_value_columns(snapshot)` in
+`decoy_engine.generation.statistical` names the columns that keep real values (labels, numbers,
+observed sentinel dates and joint cells), in the order of the snapshot, for a fit summary.
+
+### Added
+
+- a strategy entry of an evidence record may say whether its rule has a condition (`conditional`). A record without it reads as before.
+
 ## [0.28.38] - 2027-01-01
 
 ### Breaking for consumers
@@ -392,82 +434,5 @@ mismatch names no engine file, and says that no column can be declared true/fals
 
 `decoy/atomic_write_failed` is a registered reason. The engine does not raise
 it.
-
-## [0.28.29] - 2026-12-30
-
-### Breaking for consumers
-
-- a table, column, reference, namespace or layout name that begins `scheme://user:password@` with anything after it is now refused (`name_holds_password`); rename the column or table.
-- `unmask_pipeline` with a vault needs `vault_origin="proven"` or `"stated"` for every vaulted column that a full-length `hash` alone did not make, and raises `runtime/vault_origin_unproven` without it
-- the status `vault_reversed` is given only with `vault_origin="proven"`; code that matches it must also accept `vault_reversed_unverified`
-- `collect_vault_entries` also yields entries whose original is `None`, for a masked value of a row without an original; code that reads each original as text must skip or keep them apart
-- a CSV source that cannot be read raises `PipelineValidationError` with a `source_file.*` code; callers that matched `chunked_passthrough_value_unrepresentable`, `capacity_source_unprofilable`, a strict-policy `FileAccessReadError`, an `EmptyDataError` or a parser error for these must match the new codes.
-
-### Changed (a name that holds a password is refused where it comes in, NAMES, 2026-12-30)
-
-A validated or compiled config, source headers, names files, footers and supplied tables as a run
-or a profile prepares them, profiled frames, scan and subset sources, review decisions and the
-exact and DP fit refuse a name that itself begins `scheme://user:password@`, with
-`config/name_holds_password` and a position, never the name. The config parsers report it as
-`PipelineConfigError`. SQL discovery, policy expansion, unmask and standalone validators do not
-check yet.
-
-### Fixed (interrupted staging removal, SUBSET-STAGE, 2026-12-30)
-
-An interrupt that arrives while a failed run removes its staging folder, in `subset` or any other
-output staged as a folder, waits until the removal has ended. It is then raised even if the file
-system refused the removal, with the run's own error behind it.
-
-### Changed (unmask asks where a vault comes from, UNMASK-VAULT-ORIGIN, 2026-12-30)
-
-A vault does not record which run wrote a file, so `unmask_pipeline` now takes what you know as
-`vault_origin`. Pass `"proven"` when the run that wrote one `decoy-publication/v2` record also
-collected the vault, and the record matches the bytes of the masked file, of the vault and of the
-pipeline file and lists the file at the target path of its table. Pass `"stated"` when you only
-know it; a vault filled by hand, or one `VaultWriter` that recorded several runs, is `"stated"`.
-Without either, only columns come back that the config shows a full-length `hash` wrote in every
-cell (no `when:`, passthrough parent key or kept orphans), and any other vaulted column that holds
-a value is refused with `runtime/vault_origin_unproven` before anything is returned. That rule
-assumes that the vault comes from this pipeline: another one that used the same secret and
-namespace on data that already held these tokens can have recorded something else. The new status
-`vault_reversed_unverified` marks values that are not proven, and each column report counts
-`restored` and `left_masked` cells. A new vault drops a masked value that a row without an
-original also received. The vault file format is unchanged.
-
-A caller can pass `pipeline_sha256` to `DeliveryStage.open` or `PublicationRequest`. The
-publication record then carries it as `decoy-publication/v2`, and an existing
-record of the same result with another digest is a conflict. A different result keeps its outcome:
-a conflict under the same operation id, an occupied target under another one, or a commit that is
-not visible in an uncertain recovery. Without the digest
-the record is `v1` as before.
-
-Text comes back in one Unicode spelling per token: two spellings of one text, or two UTC offsets
-of one instant, share a token.
-
-### Fixed (cloud CSV row count and compressed reads, CSV-REASONS, 2026-12-30)
-
-A cloud CSV that starts with blank lines counts its rows as the same file without them, and is
-counted line by line when the first read reaches its end. A compressed source closes its unpacked
-stream. A `compression` value that pandas does not know is no longer reported as a damaged archive.
-
-### Changed (typed reasons for a CSV source that cannot be read, CSV-FAULT-REASONS, 2026-12-30)
-
-A CSV source that cannot be read now gives a typed reason and the table (`PipelineValidationError.table`, as the name policy shows it; empty for a cloud source that has no table):
-
-- `config/source_file.empty`: the file holds no data. A headerless file with no rows gives this too; it gave `source_file.column_count_mismatch`.
-- `config/source_file.not_utf8`: the file is not UTF-8 text.
-- `config/source_file.damaged_compressed`: a compressed file is damaged or cut short, or an archive holds more than one file.
-- `config/source_file.unterminated_quote`: a quoted field has no closing quote. A headerless file gave `source_file.column_count_mismatch`.
-
-The same reasons come from local reads, the cloud CSV readers, the capacity estimate and a run. `scan_sources` sets `table` on every `PipelineValidationError` it passes on. A NUL byte, a lone carriage return and a row with too many fields keep their codes. A row with too few fields is still accepted in a file with a header row.
-
-### Fixed (names in scan, file and generation errors, NAMES, 2026-12-30)
-
-The errors for a source that cannot be read, a denied or unreadable file, a fixed-width cast or
-width fault, a snapshot's joint or high-cardinality refusal and a pool that runs out show a table
-or column name only when it is a plain name, and `<name>` otherwise. A plain name is shown as
-before. A name longer than 128 characters or with a character that does not print is shown as `<name>` too.
-The fixed-width writer's missing, extra and duplicate column lists follow the same rule. A strict file handle's `display` hides such a name the same way, so reader messages that
-print it do too. `ScanSourceError.table` holds the name as shown.
 
 [Unreleased]: https://github.com/decoy-data/decoy-engine/compare/v0.28.35...HEAD

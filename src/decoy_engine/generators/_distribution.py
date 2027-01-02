@@ -23,6 +23,7 @@ from decoy_engine.contracts.calendar_range import (
     admit_ns_datetime_snapshot,
 )
 from decoy_engine.contracts.distribution_sentinels import SENTINELS_KEY
+from decoy_engine.generation.statistical import require_numbers_consent
 from decoy_engine.generation.statistical._sentinels import (
     refuse_bare_block,
     refuse_bare_declaration,
@@ -93,6 +94,14 @@ class _DistributionMixin:
         # determinism across machines/python versions when the
         # column_seed is stable.
         if kind == "numeric":
+            # The sampler reads its fields from `stats` or from the top level, each on its own:
+            # a non-null block in either place needs the consent.
+            for fields in (snapshot, snapshot.get("stats")):
+                require_numbers_consent(
+                    column_name,
+                    fields or {},
+                    allowed=column_config.get("allow_real_categories") is True,
+                )
             return self._generate_distribution_numeric(num_rows, snapshot, seed)
 
         # D6b: categorical. Weighted sampling from the snapshot's

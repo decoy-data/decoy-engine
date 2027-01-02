@@ -1,49 +1,34 @@
 """Fixed-width file reader: turns a newline-delimited fixed-width file
-into a pandas DataFrame per a `FixedWidthLayout` column-spec (S4,
-engine-finish-open-ended program).
+into a pandas DataFrame per a `FixedWidthLayout` column-spec.
 
-Record model (frozen by `FixedWidthLayout`, see `config._fixed_width`):
-each line in the file is one record. Every column is sliced from that
-line by its `[start, start + width)` half-open byte range (0-based
-`start`), the declared pad character is stripped from the side implied
-by `align`, and the stripped string is cast to the column's declared
-type.
+Record model (frozen by `FixedWidthLayout`, see `config._fixed_width`): each line is one record.
+Every column is sliced from the decoded line by its `[start, start + width)` half-open character
+range (0-based `start`), the declared pad character is stripped from the side implied by `align`,
+and the stripped string is cast to the column's declared type. Hand-rolled on purpose, not
+`pandas.read_fwf`: that reader assumes whitespace padding and infers dtypes and NaNs, which breaks
+an arbitrary `pad` character and the fail-closed cast contract (no silent coercion on a bad value).
 
-Deliberately hand-rolled rather than `pandas.read_fwf`: pandas' fixed-
-width reader assumes whitespace-only field padding and does its own
-implicit dtype/NaN inference, neither of which honors an arbitrary
-`pad` character or this module's fail-closed cast contract (no silent
-coercion to NaN/default on a bad value). Direct `(start, width)`
-slicing is the plain, established convention for fixed-width records
-(the same one `pandas.read_fwf`'s `colspecs` uses internally) with full
-control over padding and casting.
+Frame checks, by `exact_record_width`: unless it is false, every character before the first
+column, in a gap or after the last column must be a space. Only when it is unset, a file whose
+non-blank lines all have one length in bytes but differ in characters is refused at the end of the
+file as possibly laid out by byte positions, and lines of another length than the first are
+counted for one run warning (`profile._types.note_spread`). `true` adds the exact length.
 
-Fail-closed, no silent truncation or coercion: a line shorter than the
-layout's required width raises before any column is sliced from it; a
-value that fails its declared type-cast raises naming the column, never
-substituting a default. Neither error embeds the offending cell value,
-and neither chains it in via `__cause__` or `__context__` (see
-`errors.FixedWidthParseError` and `_cast_value` below) -- source files
-may carry PII, and a chained cause OR context leaks through
-tracebacks/`logging.exception`/`exc_info=True` even when the message
-itself is clean. Bad data never raises inside the code that holds it:
-`_cast_value` and `iter_fixed_width_records` return a failure message (position,
-column name, value length, caster type name) instead of raising, and
-`read_fixed_width` raises only after they have returned, from a frame
-that holds no line, value or record. This covers errors about the data;
-a failure that is not (a disk error mid-read, running out of memory) may
-surface from a frame holding records, as in any data-processing code --
-see docs/security/error-reporting-and-data-exposure.md. An exception raised while another is
-being handled gets it attached as `__context__` even with `from None`,
-which is why no raise happens inside an `except` block here.
+Fail-closed, no silent truncation or coercion: a line shorter than the layout's required width
+raises before any column is sliced from it; a value that fails its declared cast raises naming
+the column, never substituting a default. No error embeds the offending value or chains it in
+via `__cause__` or `__context__` (a chained cause leaks through tracebacks and `exc_info=True`).
+Bad data never raises inside the code that holds it: `_cast_value` and `iter_fixed_width_records`
+return a failure message (position, column name, value length, caster type name) and
+`read_fixed_width` raises only after they have returned, from a frame that holds no line, value or
+record, and not inside an `except` block (which would attach `__context__` even with `from None`).
+A failure that is not about the data (a disk error, running out of memory) may surface from a
+frame holding records; see docs/security/error-reporting-and-data-exposure.md.
 
-Zero-padded numerics: an `int`/`float` column whose pad character
-strips the value down to `""` is retried against the RAW (unstripped)
-slice before erroring, so a genuine zero-padded numeric (pad="0",
-align="right", raw "0000") parses to `0` rather than failing. An
-honestly-blank numeric field (raw is pure whitespace/pad with no
-digits, e.g. "   ") still fails the cast and raises -- whitespace is
-never silently coerced to a default.
+Zero-padded numerics: an `int`/`float` column whose pad character strips the value down to `""`
+is retried against the RAW slice before erroring, so a genuine zero-padded numeric (pad="0",
+align="right", raw "0000") parses to `0`. An honestly blank numeric field (raw "   ") still
+fails the cast: whitespace is never coerced to a default.
 """
 
 from __future__ import annotations
@@ -62,8 +47,15 @@ from pydantic import ValidationError as PydanticValidationError
 from decoy_engine import fileaccess
 from decoy_engine._execution_error import name_repr, name_text
 from decoy_engine.config._fixed_width import FixedWidthColumn, FixedWidthLayout
-from decoy_engine.errors import ConfigError, FixedWidthParseError, FixedWidthRecordOverlongError
+from decoy_engine.errors import (
+    ConfigError,
+    FixedWidthBytePositionsError,
+    FixedWidthOutsideColumnsError,
+    FixedWidthParseError,
+    FixedWidthRecordOverlongError,
+)
 from decoy_engine.fileaccess import FileAccess, FileHandle, FileRequest, FileRole
+from decoy_engine.profile._types import LineSpread, note_spread
 
 _CASTERS: dict[str, type] = {
     "str": str,
@@ -192,7 +184,7 @@ def read_fixed_width(
     Args:
         path: filesystem path (`str` or `os.PathLike[str]`) to the
             newline-delimited fixed-width file. Records end at `\n`; a
-            trailing `\r` is stripped, so CRLF files read the same.
+            `\r\n` ends a record too, and any other `\r` is a character of the line.
         layout: a `FixedWidthLayout` instance, or the equivalent plain
             dict a validated `PipelineConfig` carries at `FileSource.layout`
             (e.g. `PipelineConfig.model_validate(...).model_dump()`'s
@@ -212,14 +204,11 @@ def read_fixed_width(
             blank line does not count against the cap.
 
     Returns:
-        One row per non-blank line (or `max_records` of them, if capped),
-        one column per `layout.columns` entry (in layout order), each
-        cast to its declared type. A wholly blank line (zero characters
-        once the newline is stripped) is skipped -- it carries no data to
-        lose, matching the blank-line convention of `pandas.read_csv`.
-        With no record, each column is still typed by the layout (a text
-        field is a pandas `string` column), so `pa.Table.from_pandas`
-        gives `layout_arrow_schema(layout)`, the schema of a lazy read.
+        One row per non-blank line (or `max_records` of them, if capped), one column per
+        `layout.columns` entry (in layout order), each cast to its declared type. A wholly blank
+        line is skipped, as `pandas.read_csv` does. With no record, each column is still typed by
+        the layout (a text field is a pandas `string` column), so `pa.Table.from_pandas` gives
+        `layout_arrow_schema(layout)`, the schema of a lazy read.
 
     Raises:
         TypeError: `max_records` is not an `int` (a `bool` counts as not
@@ -231,10 +220,11 @@ def read_fixed_width(
             character.
         ConfigError: `layout` is a dict that fails `FixedWidthLayout`'s
             schema validation.
-        FixedWidthParseError: a non-blank line is shorter than the
-            layout's required width (`FixedWidthLayout.record_width`), a
-            sliced value fails its column's declared cast, or a line's
-            bytes are not valid UTF-8 (reported with that line's number).
+        FixedWidthParseError: a non-blank line is shorter than the layout's required width
+            (first, with its own code), holds a non-space character outside the declared columns
+            or lines agree in bytes but not in characters (unless `exact_record_width` is false),
+            a sliced value fails its cast, or a line is not valid UTF-8. A capped read checks only
+            the lines it reads; a run counts the whole file first.
         OSError: `path` does not exist or cannot be opened (e.g. the
             built-in `FileNotFoundError`, `PermissionError`, `IsADirectoryError`),
             or the read fails part-way. Passed through unwrapped. An open
@@ -274,16 +264,37 @@ class RecordFailure:
     kind: type[FixedWidthParseError] = FixedWidthParseError
 
 
-def _decode_line(raw_bytes: bytes) -> str | None:
+def _decode_line(raw_bytes: bytes, *, first: bool = False) -> str | None:
     """The line without its terminator, or None when it is not UTF-8.
 
-    Its own frame, so the `UnicodeDecodeError` (which holds the raw bytes) is
-    gone before the generator yields a failure.
+    On the first line one UTF-8 byte order mark is removed before the line is cut, as the CSV
+    reader's `utf-8-sig` does, so every field of that line can change; a second one stays in data.
+    Exactly one terminator is removed: `\r\n`, or `\n`. Any other carriage return stays in the
+    line, so `A\r\r\n` is `A\r` (text outside the columns) and a last line that ends in a lone
+    `\r` keeps it. Its own frame, so the `UnicodeDecodeError` (which holds the raw bytes) is gone
+    before the generator yields a failure.
     """
     try:
-        return raw_bytes.decode("utf-8").rstrip("\r\n")
+        text = raw_bytes.decode("utf-8")
     except UnicodeDecodeError:
         return None
+    text = text.removeprefix("\ufeff") if first else text
+    for end in ("\r\n", "\n"):
+        if text.endswith(end):
+            return text[: -len(end)]
+    return text
+
+
+def _byte_hint(line: str, required_width: int) -> str:
+    """Names byte positions as the likely cause of a short line whose length in bytes would fit.
+
+    Computed from the line already read, so it costs no second pass."""
+    if line.isascii() or len(line.encode("utf-8")) < required_width:
+        return ""
+    return (
+        " The line is long enough in bytes: the file may have been written by byte positions, "
+        "and layout positions count characters."
+    )
 
 
 def _frame_failure(
@@ -304,12 +315,89 @@ def _frame_failure(
             f"{rendered}: line {line_no}: record is {len(line)} chars, "
             f"shorter than the layout's required {required_width} chars (row-width mismatch). "
             "Fix the line, or the column start and width values of the layout."
+            + _byte_hint(line, required_width)
         )
     else:
         return None
     return RecordFailure(
         message, line=line_no, expected_length=required_width, found_length=len(line), kind=kind
     )
+
+
+def _outside_ranges(spec: FixedWidthLayout) -> list[tuple[int, int | None]]:
+    """The character ranges no column reads: each gap between two columns, then everything after
+    the last column (`None` end)."""
+    ranges: list[tuple[int, int | None]] = []
+    end = spec.columns[0].start
+    if end:
+        ranges.append((0, end))
+    for column in spec.columns:
+        if column.start > end:
+            ranges.append((end, column.start))
+        end = column.start + column.width
+    ranges.append((end, None))
+    return ranges
+
+
+def _outside_failure(
+    line: str, ranges: list[tuple[int, int | None]], rendered: str, line_no: int
+) -> RecordFailure | None:
+    """The failure for the first character outside the declared columns that is not a space.
+
+    The message holds the line and the 0-based position, never the character."""
+    for start, end in ranges:
+        part = line[start:end]
+        if not part.strip(" "):
+            continue
+        position = start + len(part) - len(part.lstrip(" "))
+        message = (
+            f"{rendered}: line {line_no}: a character outside the declared columns (position "
+            f"{position}) is not a space. A value may have shifted out of its column. Fix the "
+            "line or the layout, declare the field as a column, or set exact_record_width to "
+            "false."
+        )
+        return RecordFailure(message, line=line_no, kind=FixedWidthOutsideColumnsError)
+    return None
+
+
+class _Lengths:
+    """Counts the lines whose length in characters differs from the first line's, and whether
+    every line has one length in bytes. A few integers of state."""
+
+    def __init__(self) -> None:
+        self._first: int | None = None
+        self._first_bytes = 0
+        self._same_bytes = True
+        self._rows = 0
+        self._first_line = 0
+
+    def see(self, line: str, line_no: int) -> None:
+        length = len(line)
+        size = length if line.isascii() else len(line.encode("utf-8"))
+        if self._first is None:
+            self._first, self._first_bytes = length, size
+            return
+        self._same_bytes = self._same_bytes and size == self._first_bytes
+        if length != self._first:
+            self._rows += 1
+            self._first_line = self._first_line or line_no
+
+    def spread(self) -> LineSpread | None:
+        return LineSpread(self._rows, self._first_line) if self._rows else None
+
+    def byte_positions(self, rendered: str) -> RecordFailure | None:
+        """The failure for a file whose lines agree in bytes and differ in characters: written by
+        byte positions. A single line, or ASCII text (bytes are characters), never gets here."""
+        if not (self._rows and self._same_bytes):
+            return None
+        message = (
+            f"{rendered}: every line has the same length in bytes but the lines differ in "
+            f"characters (the first is line {self._first_line}), so the file looks written by byte "
+            "positions. Layout positions count characters. Save the file with positions in "
+            "characters, or in a one-byte encoding converted to UTF-8 by position, or set "
+            "exact_record_width to false."
+        )
+        return RecordFailure(message, line=self._first_line, kind=FixedWidthBytePositionsError)
 
 
 def _parse_line(
@@ -332,7 +420,11 @@ def _parse_line(
 
 
 def iter_fixed_width_records(
-    handle: FileHandle, spec: FixedWidthLayout, *, cast_values: bool = True
+    handle: FileHandle,
+    spec: FixedWidthLayout,
+    *,
+    cast_values: bool = True,
+    table: str | None = None,
 ) -> Generator[dict[str, Any] | RecordFailure, None, None]:
     """Yield one dict per non-blank record, or one `RecordFailure` and stop.
 
@@ -341,31 +433,38 @@ def iter_fixed_width_records(
     the generator closes the file. It never raises for bad data, so no exception
     is created in a frame that holds file content. `cast_values=False` is the framing
     pass for counting: decode, blank, short and overlong checks, no casts, and
-    each record is an empty dict.
+    each record is an empty dict. `table` names the config table: a pass that reaches the end of
+    the file hands `note_spread` the count of lines of another length than the first.
     """
-    # Binary, one physical line per read: a text-mode reader decodes ahead in
-    # ~8 KB chunks, so a capped read could fail on bytes past the cap and a
-    # decode error could not name its real line.
+    # Binary, one line per read: text mode decodes ahead, so a capped read could fail past its cap.
     fh = handle.open_binary(open)
-    records = _records(fh, handle.display, spec, cast_values)
+    records = _records(fh, handle.display, spec, cast_values, table)
     next(records)  # prime: an unstarted generator would skip its `finally` on close()
     # Only the priming yield is None, and it was just consumed.
     return cast(Generator[dict[str, Any] | RecordFailure, None, None], records)
 
 
 def _records(
-    fh: BinaryIO, path: str, spec: FixedWidthLayout, cast_values: bool
+    fh: BinaryIO, path: str, spec: FixedWidthLayout, cast_values: bool, table: str | None
 ) -> Generator[dict[str, Any] | RecordFailure | None, None, None]:
     rendered = _render_path(path)
     line_no = 0
+    # `true` adds the exact length in `_frame_failure`; `false` skips both checks below.
+    outside = _outside_ranges(spec) if spec.exact_record_width is not False else None
+    lengths = _Lengths() if spec.exact_record_width is None else None
     try:
         yield None
         while True:
             raw_bytes = fh.readline()
             if raw_bytes == b"":
+                if lengths is not None:
+                    if (failure := lengths.byte_positions(rendered)) is not None:
+                        yield failure
+                        return
+                    note_spread(table, lengths.spread())
                 return  # EOF
             line_no += 1
-            line = _decode_line(raw_bytes)
+            line = _decode_line(raw_bytes, first=line_no == 1)
             del raw_bytes
             if line is None:
                 message = (
@@ -376,6 +475,10 @@ def _records(
             if line == "":
                 continue
             failure = _frame_failure(line, spec, rendered, line_no)
+            if failure is None and outside is not None:
+                failure = _outside_failure(line, outside, rendered, line_no)
+            if failure is None and lengths is not None:
+                lengths.see(line, line_no)
             row: dict[str, Any] | None = {}
             if failure is None and cast_values:
                 row, failure = _parse_line(line, spec, path, line_no)
@@ -432,7 +535,7 @@ def read_fixed_width_handle(
     `table` is the config table a parse error names."""
     spec = _resolve_layout(layout, path=handle.display)
 
-    parser = iter_fixed_width_records(handle, spec)
+    parser = iter_fixed_width_records(handle, spec, table=table)
     try:
         records, failure = _collect_records(parser, max_records)
     finally:
@@ -463,17 +566,17 @@ def count_fixed_width_records(
     if stat.S_ISDIR(handle.stat().st_mode):
         raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR), handle.display)
     spec = _resolve_layout(layout, path=handle.display)
-    count, failure = _count_records(handle, spec)
+    count, failure = _count_records(handle, spec, table)
     if failure is not None:
         _raise_failure(failure, table)
     return count or 0
 
 
 def _count_records(
-    handle: FileHandle, spec: FixedWidthLayout
+    handle: FileHandle, spec: FixedWidthLayout, table: str | None
 ) -> tuple[int | None, RecordFailure | None]:
     count = 0
-    parser = iter_fixed_width_records(handle, spec, cast_values=False)
+    parser = iter_fixed_width_records(handle, spec, cast_values=False, table=table)
     try:
         for item in parser:
             if isinstance(item, RecordFailure):
