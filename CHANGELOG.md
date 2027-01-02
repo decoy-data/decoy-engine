@@ -18,6 +18,18 @@ trim that drops a corrected section needs a new archive tag first.
 
 ## [0.28.38] - 2027-01-01
 
+### Breaking for consumers
+
+- a link whose two columns do not declare the same `output_format`, or where only one declares one, is refused when the plan is compiled (`declared_type_strategy_incompatible`).
+
+### Changed (output_format on the two ends of a link, LINKED-DATE, 2027-01-01)
+
+A relationship whose parent and child column do not declare the same `output_format`, or where only
+one of them declares one, is refused at compile with `declared_type_strategy_incompatible`. The
+error names the child column and, as its reference, the parent table and column. Give both columns
+the same `output_format`, or give neither one. Before, such a job failed during the run, or with
+`error_policy: null` emptied the child keys.
+
 ### Fixed (post-scan output check judges each table once, GATE-PER-TABLE, 2027-01-01)
 
 With `post_scan.integrity` on, the sequential route (collected and with a sink), the resident
