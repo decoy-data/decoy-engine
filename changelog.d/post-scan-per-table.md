@@ -12,4 +12,5 @@ route. A mask table with no result or no source ends the run with a named reason
 the run on these routes, in memory and with a sink. A chunked run that keeps
 its output in memory for the fidelity report keeps the source spelling for that check. A survivor
 among covered cells is reported with its share of them. A mask table supplied by a `source_loader` is
-judged on the sequential route with a sink too.
+judged on the sequential route with a sink too, on a host that can write the scratch copy the check
+needs (not Windows); elsewhere the run is reported as deferred.
