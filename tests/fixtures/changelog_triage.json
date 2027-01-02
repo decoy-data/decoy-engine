@@ -1,4 +1,9 @@
 {
+  "0.28.38": {
+    "A relationship whose parent and child column do not declare ": "the Breaking bullet on a link with unequal output_format values covers it",
+    "A linked job that no bounded route can run, and whose size e": "a lifted refusal: the run it names as refused now works; no run that worked before fails",
+    "This applies when the engine can read every table itself, by": "it names refusals that stay as in 0.28.37; nothing new is refused"
+  },
   "0.28.37": {
     "A CSV with a header is refused when a record has fewer field": "the Breaking bullet on a CSV record with fewer fields than the header covers it",
     "A categorical (dictionary) Parquet column of strings with a ": "a fix: the run it names as refused now works; no run that worked before fails",

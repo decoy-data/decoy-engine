@@ -364,7 +364,9 @@ refused (`runtime.post_scan_integrity_sink_unreadable`), with nothing published:
 (`execution_mode="stream"`), a job the check does not cover, or a sink without `write`, `commit` and
 `abort`. Leave the attribute off to stream linked tables unchecked. The check covers a pure masking
 job on the sequential or out_of_core route whose keys are written as text
-(`decoy_engine.config.written_keys_admitted` says whether a job qualifies). The engine keeps a copy
+(`decoy_engine.config.written_keys_admitted` says whether a job qualifies). A declared type on a
+column that is not a key qualifies when one table could stream it, and so does a `redact` with a
+number as its replacement. The engine keeps a copy
 of the declared key columns as they are written and judges it before the commit, so nothing is
 published on a block. A disk that fills while the keys are kept fails the run and publishes nothing.
 

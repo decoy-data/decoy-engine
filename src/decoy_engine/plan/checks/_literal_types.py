@@ -167,10 +167,15 @@ def known_tables(
 
 
 def check_literal_types(
-    config: Mapping[str, Any], *, profile: Profile | None = None, sources: SourceFacts
+    config: Mapping[str, Any],
+    *,
+    profile: Profile | None = None,
+    sources: SourceFacts,
+    registry: Any = None,
 ) -> None:
     """Refuse an expression of a transform, then a `when:`, that meets two types, then an
-    aggregate over a column whose type the config fixes and it cannot take."""
+    aggregate over a column whose type the config fixes and it cannot take. `registry` is the
+    run's provider registry (the default one when omitted)."""
     for table in known_tables(config, profile, sources):
         gated = any(
             isinstance(e.get("when"), str) and e["when"].strip() for e in table.entries.values()
@@ -182,7 +187,7 @@ def check_literal_types(
         _check_transforms(table, columns)
         held = {c: table.family(c, cast=True) for c in table.untouched(columns)}
         check_when_types(table.name, table.entries.values(), held.get)
-        _check_aggregates(table)
+        _check_aggregates(table, registry or get_default_registry())
 
 
 def _unlisted(table: _SourceTable) -> set[str]:
@@ -198,12 +203,12 @@ def _unlisted(table: _SourceTable) -> set[str]:
     return {n for n in read - table.entries.keys() - EVALUATOR_NAMES if n != "ilevel_0"}
 
 
-def _fixed_columns(table: _SourceTable) -> Callable[[str], bool]:
+def _fixed_columns(table: _SourceTable, registry: Any) -> Callable[[str], bool]:
     """Whether a column reaches the rules of its table as its source and declared type give it:
     no transform makes it, no rule of its own or of another column writes it, and no relationship
     names it."""
     made = {op.column for op in table.ops if isinstance(op, DeriveOp)}
-    written = handler_written_columns(table.entries.values(), get_default_registry())
+    written = handler_written_columns(table.entries.values(), registry)
     related = {
         str(column)
         for relationship in table.config.get("relationships") or ()
@@ -222,7 +227,7 @@ def _fixed_columns(table: _SourceTable) -> Callable[[str], bool]:
     return fixed
 
 
-def _check_aggregates(table: _SourceTable) -> None:
+def _check_aggregates(table: _SourceTable, registry: Any) -> None:
     """Refuse before the run what the run would refuse for certain. Any other column is judged
     when the aggregate reads it."""
     fixed: Callable[[str], bool] | None = None
@@ -233,7 +238,7 @@ def _check_aggregates(table: _SourceTable) -> None:
         source, op = options.get("column"), options.get("op")
         if not isinstance(source, str) or not isinstance(op, str):
             continue
-        fixed = fixed or _fixed_columns(table)
+        fixed = fixed or _fixed_columns(table, registry)
         if not fixed(source):
             continue
         kind = _KIND_OF_FAMILY.get(table.family(source, cast=True) or "")

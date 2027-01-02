@@ -14,7 +14,6 @@ framed row to the protected sink. A row that fails several fields is quarantined
 
 from __future__ import annotations
 
-import dataclasses
 import secrets
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -44,6 +43,8 @@ from decoy_engine.declared_casting._cleanup import (
     report_cleanup_failure,
 )
 from decoy_engine.declared_casting._eligibility import contract_model, input_type_fits
+from decoy_engine.declared_casting._remap import remap_failed_cells, remap_row_errors  # noqa: F401
+from decoy_engine.declared_casting._texts import SourceTexts
 
 _R = reasons.runtime
 
@@ -120,37 +121,6 @@ def open_cast_run(plan: Any, runtime: Any) -> DeclaredCastRun | None:
     """The run's casting boundary, or None when the plan declares no contract."""
     block = getattr(plan, "declared_casting", None)
     return DeclaredCastRun(block, runtime) if block is not None else None
-
-
-def _new_positions(kept: Mapping[str, list[int]]) -> dict[str, dict[int, int]]:
-    """Per table, each kept row's old index to its new one."""
-    return {t: {old: new for new, old in enumerate(rows)} for t, rows in kept.items()}
-
-
-def remap_row_errors(records: Any, kept: Mapping[str, list[int]]) -> tuple[Any, ...]:
-    """Row errors keep pointing at the same rows after declared quarantine removed some.
-
-    ``kept[table]`` lists the old index of every row of that table that remains; a table absent
-    from ``kept`` lost no rows. Order is preserved.
-    """
-    if not kept:
-        return tuple(records)
-    index = _new_positions(kept)
-    out = []
-    for rec in records:
-        table_index = index.get(rec.table)
-        if table_index is None:
-            out.append(rec)
-        elif rec.row_index in table_index:
-            out.append(dataclasses.replace(rec, row_index=table_index[rec.row_index]))
-    return tuple(out)
-
-
-def remap_failed_cells(cells: Any, kept: Mapping[str, list[int]]) -> None:
-    """The failed cells of each table in ``kept`` follow their rows, by the same map the row
-    errors use. A removed row's cell is dropped; a table absent from ``kept`` is unchanged."""
-    for table, new_of_old in _new_positions(kept).items():
-        cells.remap(table, new_of_old)
 
 
 def declared_integer_columns(plan: Any) -> dict[str, set[str]]:
@@ -254,9 +224,9 @@ class DeclaredCastRun:
         self._receipt: P.QuarantineReceipt | None = None
         self._last_cleanup = NOT_NEEDED
         self._written: set[tuple[str, int]] = set()
+        self._texts: SourceTexts | None = None
 
     # -- public entry points -------------------------------------------------------------------
-
     def tables(self) -> frozenset[str]:
         return frozenset(self._tables)
 
@@ -286,12 +256,19 @@ class DeclaredCastRun:
         return frozenset(t for t, cols in self._tables.items() if any(c.fmt for c in cols))
 
     def cast_batch(
-        self, table: str, src: pa.Table | pa.RecordBatch, *, offset: int = 0, record: bool = True
+        self,
+        table: str,
+        src: pa.Table | pa.RecordBatch,
+        *,
+        offset: int = 0,
+        record: bool = True,
+        keep_text: bool | None = None,
     ) -> CastBatch:
         """Cast one batch (``offset`` = absolute row of its first row) and drop quarantined rows.
 
         ``record=False`` makes the same decisions without touching the ledger or the quarantine
         sink, for a route that re-reads a source in several passes: only one pass may count.
+        ``keep_text`` is this cast's answer to whether its source text is kept; None asks the route.
         """
         if isinstance(src, pa.RecordBatch):
             src = pa.Table.from_batches([src])
@@ -304,6 +281,8 @@ class DeclaredCastRun:
         typed = pa.table({n: replaced.get(n, src.column(n)) for n in names})
         raw = src if any(c.policy == "quarantine" for c in cols) else None
         dropped = [i for i, p in enumerate(positions) if ledger.is_quarantined(table, p)]
+        if record and self._texts is not None:
+            self._texts.keep(table, src, offset, dropped, keep_text)
         if not dropped:
             return CastBatch(typed, positions, offset, raw, typed)
         if record:
@@ -389,8 +368,7 @@ class DeclaredCastRun:
 
     def full_sources(self, sources: Mapping[str, Any]) -> dict[str, Any]:
         """``sources`` with each whole-table cast batch swapped for its rows from before any
-        quarantine drop (typed, parse and format drops both kept): the one view a membership scan
-        reads, so a dropped row's value still counts as source."""
+        quarantine drop: a membership scan reads it, so a dropped value still counts as source."""
         out = dict(sources)
         for table, batch in self._whole.items():
             if table in out and batch.full is not None:
@@ -431,6 +409,10 @@ class DeclaredCastRun:
         keep = [i for i, p in enumerate(batch.positions) if not gone(table, p)]
         return batch.table.take(pa.array(keep, pa.int64()))
 
+    def release_table(self, table: str) -> None:
+        """Let go of the whole-table cast batch of `table` (it can hold the raw rows)."""
+        self._whole.pop(table, None)
+
     def removed_rows(self, table: str) -> int:
         """How many rows of `table` quarantine removed, at parse or at format."""
         return sum(name == table for name, _row in self._ledger.quarantined_rows())
@@ -448,7 +430,13 @@ class DeclaredCastRun:
 
     def load_table(self, table: str, src: Any) -> Any:
         """``src`` cast as one whole-table batch when ``table`` is declared, else unchanged."""
-        return self.pre_mask({table: src})[table] if table in self._tables else src
+        if table not in self._tables:
+            return src
+        from decoy_engine.execution._pipeline_sources import materialize_source
+
+        # The route that loads a table whole judges it next: its text is kept until then.
+        self._whole[table] = self.cast_batch(table, materialize_source(src), keep_text=True)
+        return self._whole[table].table
 
     def render_table(
         self, table: str, out: pa.Table, records: Any = ()

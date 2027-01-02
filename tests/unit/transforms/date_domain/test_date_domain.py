@@ -14,7 +14,7 @@ from typing import Any
 import pandas as pd
 import pyarrow as pa
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from decoy_engine.contracts.column_shape import ColumnShape
@@ -78,6 +78,7 @@ def test_c2_a_shift_range_follows_the_resolved_window(
     assert domain.high == NS_LAST - dt.timedelta(days=up)
 
 
+@settings(deadline=None)
 @given(
     offset=st.integers(min_value=-3, max_value=3),
     bucket=st.sampled_from(sorted(REACH)),

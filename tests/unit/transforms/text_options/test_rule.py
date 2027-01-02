@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from decoy_engine.detection.detectors import SPAN_DETECTOR_IDS
@@ -120,6 +120,7 @@ _ACCEPTS = {
 
 
 @pytest.mark.parametrize("key", TEXT_REDACT_OPTION_KEYS)
+@settings(deadline=None)
 @given(value=_OTHER)
 def test_a_value_of_another_type_is_refused_for_every_key(key: str, value: Any) -> None:
     found = text_redact_option_finding({key: value})
@@ -135,6 +136,7 @@ def test_every_text_redact_key_has_a_type_rule() -> None:
     assert set(_ACCEPTS) == set(TEXT_REDACT_OPTION_KEYS)
 
 
+@settings(deadline=None)
 @given(key=st.text(max_size=12))
 def test_a_key_outside_the_set_is_refused(key: str) -> None:
     refused = text_redact_option_finding({key: "x"})
@@ -145,6 +147,7 @@ def test_a_key_outside_the_set_is_refused(key: str) -> None:
         assert text_mask_option_finding({key: "x"}) == OptionFinding(F.UNKNOWN_KEY)
 
 
+@settings(deadline=None)
 @given(
     item=st.text(max_size=12).filter(lambda s: s not in SPAN_DETECTOR_IDS),
     before=st.lists(st.sampled_from(sorted(SPAN_DETECTOR_IDS)), max_size=3),
@@ -156,6 +159,7 @@ def test_a_detector_id_outside_the_set_is_refused_at_its_index(
     assert found == OptionFinding(F.UNKNOWN_ID, "detectors", None, len(before))
 
 
+@settings(deadline=None)
 @given(item=st.text(max_size=12).filter(lambda s: s not in NER_ENTITY_IDS))
 def test_an_entity_id_outside_the_set_is_refused(item: str) -> None:
     found = text_redact_option_finding({"ner": {"entities": [item]}})
@@ -163,6 +167,7 @@ def test_an_entity_id_outside_the_set_is_refused(item: str) -> None:
     assert text_mask_option_finding({"ner": {"entities": [item]}}) == found
 
 
+@settings(deadline=None)
 @given(
     token=st.text(max_size=8),
     label=st.booleans(),

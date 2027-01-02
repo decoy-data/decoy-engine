@@ -13,12 +13,9 @@ import pytest
 
 from decoy_engine.execution._pipeline_finalize import finalize_validators_and_quarantine
 from decoy_engine.execution._row_errors import RowErrorRecord
-from decoy_engine.execution.pipeline.post_scan import _gate as _post_scan
-from decoy_engine.execution.pipeline.post_scan._gate import (
-    PostScanGate,
-    publish_after_gate,
-    settle,
-)
+from decoy_engine.execution.pipeline.post_scan import _bind
+from decoy_engine.execution.pipeline.post_scan._bind import publish_after_gate, settle
+from decoy_engine.execution.pipeline.post_scan._gate import PostScanGate
 from decoy_engine.quarantine import finalize_committed_quarantine
 from decoy_engine.verification.postmask import PostScanBlockedError
 from tests.unit.profiling.test_key_check_memory import MEMORY, _orphan_query, _out_of_memory_on
@@ -36,9 +33,9 @@ SOURCE = {"p": pa.table({"id": ["a", "b", "c"]}), "c": pa.table({"pid": ["a", "b
 def gate() -> Any:
     bound = PostScanGate({"relationships": [REL]})
     assert bound.required
-    token = _post_scan._ACTIVE.set(bound)
+    token = _bind._ACTIVE.set(bound)
     yield bound
-    _post_scan._ACTIVE.reset(token)
+    _bind._ACTIVE.reset(token)
 
 
 def _quarantine_a_child_row(tmp_path: Path) -> Path:
@@ -87,7 +84,7 @@ def test_a_sequential_sidecar_waits_for_the_verdict(tmp_path: Path, gate: Any) -
         is_genuine_transactional_sink=False,
         written_tables=(),
         output_path=str(qpath),
-        entries=[{"table": "c", "row_index": 0}],
+        entries=[{"_source_table": "c", "row_index": 0}],
         counts_by_trigger={"format_error": 1},
         publish=publish_after_gate,
     )
@@ -109,13 +106,13 @@ def test_a_deferred_warn_run_whose_key_check_runs_out_of_memory_writes_no_file(
     seen = _out_of_memory_on(monkeypatch, _orphan_query, at=1)
     config = {"relationships": [REL], "post_scan": {"integrity": True, "ner_findings": "warn"}}
     gate = PostScanGate(config, deferred=True)
-    token = _post_scan._ACTIVE.set(gate)
+    token = _bind._ACTIVE.set(gate)
     try:
         qpath = _quarantine_a_child_row(tmp_path)
         with pytest.raises(PostScanBlockedError) as caught:
             _settle(gate, dict(SOURCE))
     finally:
-        _post_scan._ACTIVE.reset(token)
+        _bind._ACTIVE.reset(token)
     assert seen and caught.value.reason == MEMORY
     assert not qpath.exists()
 

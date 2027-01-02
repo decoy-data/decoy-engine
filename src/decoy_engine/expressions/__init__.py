@@ -70,7 +70,7 @@ from decoy_engine.expressions._safe_eval import (
 )
 
 # The closed `when:` grammar: the column-access declarations read a predicate's names from it.
-from decoy_engine.expressions._when_parser import parse_when, when_column_refs
+from decoy_engine.expressions._when_parser import parse_when, when_column_refs, when_columns
 
 __all__ = [
     "BASE_GLOBALS",
@@ -99,4 +99,5 @@ __all__ = [
     "parse_when",
     "safe_eval",
     "when_column_refs",
+    "when_columns",
 ]

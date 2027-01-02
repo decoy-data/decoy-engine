@@ -65,6 +65,7 @@ from decoy_engine.plan.column_access._value_origin import (
     RowRule,
     ValueOrigin,
     ValueOrigins,
+    copies_into,
 )
 from decoy_engine.plan.column_access._writes import (
     ChildKey,
@@ -113,6 +114,7 @@ __all__ = [
     "config_child_keys",
     "config_date_reads",
     "config_declarations",
+    "copies_into",
     "created_columns",
     "creates_own_target",
     "date_strategy_columns",

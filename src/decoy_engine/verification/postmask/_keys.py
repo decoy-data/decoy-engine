@@ -17,6 +17,7 @@ import pyarrow as pa
 
 from decoy_engine import reasons
 from decoy_engine.config import RelationshipConfig
+from decoy_engine.contracts.relationship_ends import relationship_ends
 from decoy_engine.internal.memory_limit import parse_megabytes
 from decoy_engine.profiling import KeyBatches, KeyCheckMemoryError, key_facts, passes_through
 from decoy_engine.reasons import ReasonCode, reason_ref_payload
@@ -118,9 +119,8 @@ def key_columns(rels: Sequence[RelationshipConfig]) -> dict[str, tuple[str, ...]
     callers that only test membership (the pandas key frames) ignore the order, and the loader
     tee keeps it as the column order of its scratch file."""
     out: dict[str, list[str]] = {}
-    for rel in rels:
-        for end in (rel.parent, *rel.children):
-            out.setdefault(end.table, []).extend(end.columns)
+    for table, column in relationship_ends(rels):
+        out.setdefault(table, []).append(column)
     return {table: tuple(dict.fromkeys(cols)) for table, cols in out.items()}
 
 

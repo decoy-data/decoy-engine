@@ -166,20 +166,15 @@ def test_a_matched_real_run_measures_and_decides_on_its_own(
     peak = None if peak_factor is None else round(budget * peak_factor)
     calls = _stub_points(monkeypatch, peak)
     if expected == "non_fit":
-        # Only a measured peak far over the limit refuses a checked job.
+        # A measured peak far over the limit: the job is held whole and says so.
         monkeypatch.setattr(ooc, "detect_effective_memory_bytes", lambda: budget // 2)
-    if expected != "non_fit":
-        result = run_pipeline(cfg, sources, **_fk_kwargs())
-        execution = result.quality_metrics["execution"]
-        assert (execution["execution_mode"], execution["route_reason"]) == (
-            "full_frame",
-            "probe_recovered_full_frame" if expected == "fit" else "fidelity_report_requested",
-        )
-        assert ("memory_notice" in result.quality_metrics) is (expected == "inconclusive")
-    else:
-        with pytest.raises(ExecutionError) as refused:
-            run_pipeline(cfg, sources, **_fk_kwargs())
-        assert refused.value.code == _FK_REJECT
+    result = run_pipeline(cfg, sources, **_fk_kwargs())
+    execution = result.quality_metrics["execution"]
+    assert (execution["execution_mode"], execution["route_reason"]) == (
+        "full_frame",
+        "probe_recovered_full_frame" if expected == "fit" else "fidelity_report_requested",
+    )
+    assert ("memory_notice" in result.quality_metrics) is (expected != "fit")
     # An inconclusive first point ends the probe.
     assert len(calls) == (1 if expected == "inconclusive" else 2)
 
@@ -266,9 +261,14 @@ def test_a_definite_refusal_is_raised_by_both_entries_without_a_point(
 ) -> None:
     cfg, sources = _fk_job(tmp_path)
     calls = _stub_points(monkeypatch, round(_budget(_TIGHT) * 0.5))
-    # A vault keeps the refusal: its entries cannot be bounded.
     cfg["tables"][0]["columns"][0]["vault"] = True
-    extra: dict[str, Any] = {"vault_writer": vault_writer_for_config(cfg)}
+    loaded = dict(sources)
+    extra: dict[str, Any] = {
+        "vault_writer": vault_writer_for_config(cfg),
+        "source_loader": loaded.__getitem__,
+        "source_loader_schemas": {name: table.schema for name, table in loaded.items()},
+    }
+    sources = {}
     if case == "recovery_off":
         extra["tuning"] = RunTuning(probe_routing=False)
     else:

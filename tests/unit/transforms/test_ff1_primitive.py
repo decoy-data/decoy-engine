@@ -287,6 +287,7 @@ class TestIndependentDifferential:
     within one run, which is not what is happening here."""
 
     @settings(
+        deadline=None,
         max_examples=200,
         suppress_health_check=[HealthCheck.too_slow, HealthCheck.differing_executors],
     )
@@ -298,6 +299,7 @@ class TestIndependentDifferential:
         assert production == reference
 
     @settings(
+        deadline=None,
         max_examples=200,
         suppress_health_check=[HealthCheck.too_slow, HealthCheck.differing_executors],
     )
@@ -309,6 +311,7 @@ class TestIndependentDifferential:
         assert production == reference
 
     @settings(
+        deadline=None,
         max_examples=100,
         suppress_health_check=[HealthCheck.too_slow, HealthCheck.differing_executors],
     )

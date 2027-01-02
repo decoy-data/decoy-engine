@@ -228,8 +228,7 @@ def _one_cent_after(rows: int) -> list[Any]:
 
 def test_a_sample_that_the_profiler_takes_keeps_the_answer_of_the_column() -> None:
     cap = ROWS - 1
-    taken = set(pd.Series(range(ROWS)).sample(n=cap, random_state=42))
-    (left_out,) = set(range(ROWS)) - taken
+    left_out = cap  # the head sample is the first `cap` rows
     cells: list[Any] = list(_SSNS)
     cells[left_out] = "1.37"
     frame = pa.table({"custno": _column(cells, 22, 2)}).to_pandas()

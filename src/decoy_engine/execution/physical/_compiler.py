@@ -84,7 +84,7 @@ def layer1_route(inputs: PhysicalPlanInputs) -> tuple[str, str]:
     function `run_pipeline` calls, so this can raise the same `ExecutionError`
     (reject-before-read) or `ConfigError` (forced-mode failure) it does.
     """
-    from decoy_engine.execution._pipeline_routing import decide_execution_route
+    from decoy_engine.execution._pipeline_routing import SourceReach, decide_execution_route
 
     facts = inputs.out_of_core_facts
     vault_writer_sentinel = object() if inputs.vault_writer_present else None
@@ -111,6 +111,7 @@ def layer1_route(inputs: PhysicalPlanInputs) -> tuple[str, str]:
         probe_recovers_full_frame=facts.probe_recovers_full_frame,
         lazy_transform_bearing=facts.lazy_transform_bearing,
         fk_ooc_dtype_hazard=facts.fk_ooc_dtype_hazard,
+        reach=SourceReach(loader=inputs.source_loader_present),
     )
 
 

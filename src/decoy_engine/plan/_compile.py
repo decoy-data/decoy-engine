@@ -446,7 +446,7 @@ def compile_plan(
         lookups=_snapshots.lookups,
     )
     declared_casting = compile_declared_casting_contract(config)
-    check_literal_types(config, profile=profile, sources=sources)
+    check_literal_types(config, profile=profile, sources=sources, registry=registry)
     check_relationship_key_types(config, profile=profile, sources=sources)
 
     return Plan(
@@ -573,7 +573,7 @@ def run_config_only_checks(
     )
     check_strategy_options(config, bindings, registry)  # after the narrower codes, as above
     check_relationship_child_rules(config)
-    check_literal_types(config, sources=sources)
+    check_literal_types(config, sources=sources, registry=registry)
     check_relationship_key_types(config, sources=sources)
     return (
         "unknown_provider",

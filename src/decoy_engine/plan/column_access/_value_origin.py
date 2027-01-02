@@ -31,6 +31,7 @@ from decoy_engine.plan.column_access._declarations import (
     provider_is_composite,
 )
 from decoy_engine.plan.column_access._retention import Kind, removes_kind
+from decoy_engine.plan.column_access._writes import leaves_cell
 from decoy_engine.transforms.fpe_options import FpeSettings, resolve_fpe_settings
 
 WHEN_GATE: Final = "when_gate"
@@ -134,6 +135,12 @@ class _Makers:
             and self.one_way >= other.one_way
             and self.raw >= other.raw
         )
+
+
+def copies_into(listed: bool, composite: bool) -> bool:
+    """Whether the run copies a parent key into a child key column. A single-column key with no
+    entry has no step of its own, so the config proves no write to it."""
+    return listed or composite
 
 
 class ValueOrigins:
@@ -274,10 +281,9 @@ class ValueOrigins:
         return self._settled[column]
 
     def _steps(self, column: Column) -> list[tuple[Column, str, bool]]:
-        """The parent keys the run copies into `column`. A single-column key with no entry has no
-        step of its own, so the config proves no write to it."""
+        """The parent keys the run copies into `column` (`copies_into`)."""
         listed = column in self._entries
-        return [step for step in self._parents.get(column, ()) if listed or step[2]]
+        return [step for step in self._parents.get(column, ()) if copies_into(listed, step[2])]
 
     def _settle(self, column: Column) -> _Makers:
         entry = self._entries.get(column)
@@ -306,7 +312,9 @@ class ValueOrigins:
             found.add(above)
         if not parents:
             found.add(self._declared(entry))
-            if entry is not None and has_when(entry):
+            # The source stays possible where the rule is gated and writes the cell; a composite
+            # head runs without its `when:`.
+            if entry is not None and has_when(entry) and self._written_only_when(entry):
                 found.raw = found.source = True
                 found.writers.add(_NO_RULE)
                 found.causes.add(WHEN_GATE)
@@ -314,6 +322,11 @@ class ValueOrigins:
         if not parents and self._overwritten(column):
             found.source = False
         return found
+
+    def _written_only_when(self, entry: Mapping[str, Any]) -> bool:
+        return not leaves_cell(entry, self._registry) and not provider_is_composite(
+            entry.get("provider"), self._registry
+        )
 
     def _overwritten(self, column: Column) -> bool:
         """Whether a rule of another column is known to write this one in every row. A
@@ -329,7 +342,8 @@ class ValueOrigins:
     def _declared(self, entry: Mapping[str, Any] | None) -> _Makers:
         """What the column's own rule makes, on the rows it runs on."""
         strategy = None if entry is None else entry.get("strategy")
-        if entry is None or strategy in (None, "passthrough"):
+        # The rule `execution` writes by: a composite head is written even when it says passthrough.
+        if entry is None or strategy is None or leaves_cell(entry, self._registry):
             return _Makers(raw=True, source=True, writers={_NO_RULE})
         if self._asks is not None and not removes_kind(entry, self._asks[0], self._registry):
             return _Makers(raw=True, source=True, writers={_NO_RULE})

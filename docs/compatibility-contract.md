@@ -48,6 +48,11 @@ linked pure masking job as it is written and has its declared keys checked befor
 `written_keys_admitted`. Through such a sink a column that is empty in every row is `string` in
 Parquet output where a resident run gives `null`, as the chunked lane already does.
 
+**Additive (declared types through a checking sink, LINKED-TYPED, 2027-01-01).** `written_keys_admitted` admits a
+declared type on a column that is not a key, where one table could stream it, and a `redact` with a number. A column
+empty in every row and redacted with a number has the number's type (`int64` or `float64`) in Parquet through such a
+sink, `null` on a resident run.
+
 **Pre-GA corrections already taken (F13, 2026-10-30).** The keyed `job_seed` fallback is removed in
 every release phase: keyed work with no admitted secret fails with `keyed_strategy_requires_secret`, and
 `SeedKeyProvider` is import-compatible but never a secret. `KeyProvider` (the two-member protocol) is
@@ -128,7 +133,13 @@ reported as not verified. `v1` records stay readable, and a caller that passes n
 bytes as before. An engine without this change treats a `v2` run folder as occupied and does not
 write into it.
 
+**Pre-GA change with GATE-PER-TABLE (2027-01-01).** With `post_scan.integrity` on, the output check judges each mask table while the run holds what it masked, and puts the report together from those results. Judged this way: the sequential route (collected and with a sink), the resident full-frame route and the collected mixed route. These routes keep the older check: the unified slice, out of core, streamed mixed, the chunked and split full-frame routes and every other staged sink. A run the check blocks seals no quarantine file, on every route. A mask table with no result, no output or no source to compare with fails by a named `pass_failed_with` value (`post_scan_table_not_judged`, `post_scan_table_without_a_source`), and a source loader run that is not sequential, or that runs on a host without the scratch writer the sequential tee needs (POSIX descriptor flags, so not Windows), is still reported as deferred. The declared-key check keeps its own copy: a table read through a loader or transformed as it loads has its key and declared-cast columns written to private scratch Parquet for it. A survivor among covered cells is reported with its share of them, not 1.0. No reason code, schema or config key changes.
+
 **Pre-GA additive name with VALIDATE-SUBSET-EDGES E1 (2026-11-24).** `decoy_engine.subset.drop_subset_block(config) -> dict` returns the run config with its `subset` block set to `None`, or the input dict itself when it has no block. `split_subset_config` now also refuses a bad `subset.edge_directions` entry (`subset_unknown_edge`, `subset_dangling_not_acknowledged`) before any read; no reason code, schema or config key changes, and a config that passed before passes now.
+
+**Additive (rows set aside per table, 2027-01-01).** `QuarantineSummary` gains `rows_by_table`, the distinct rows removed from each table, and `quality_metrics["quarantine"]` holds it. No other field changes.
+
+**Additive (span counts as data, 2027-01-01).** The `detail` of the `text_mask_sub_floor_span_handled` warning gains one `spans.<detector>` count for each detector that handled a span. `by_detector` and `total` keep their values for one run.
 
 **Pre-GA change with STRING-STREAMS (2026-12-31).** A config whose declared columns are all `string`, `integer` or `date`, with `error_policy` other than `quarantine` and no `output_format`, now streams into a transactional sink and is admitted by `execution_mode="stream"`, which refused it with `declared_casting`. Output values, types and the counts of a finished run do not change, with one exception: a `group_key` over a group column that is null in every row is written as `string` when streamed, where the whole-table route writes an Arrow `null` column (the difference recorded for chunked routes). Unlinked tables stream one by one when every table of the job can stream. In an `auto` run that splits such a job, the memory estimate can leave out an input that is then read whole. The column that an aborted run names can differ when several columns hold bad values. A run that used to return the tables in `ExecutionResult.outputs` with a sink given now writes them through the sink and returns them empty, as other streamed runs do. The partial counts of an aborted streamed run go up to the block that failed. No reason code, schema or config key changes.
 
@@ -2894,6 +2905,13 @@ short record with `csv_malformed`, the other readers with `source_file.column_co
 message names the record, the line and both counts. A read of the first rows checks those rows only. No config key, plan hash, artifact shape,
 vault format or golden baseline changes.
 
+**Pre-GA change (no refusal of a linked job on an estimate, LINKED-NOTICE, 2027-01-01).** With byte-estimate routing on,
+no `source_loader` and a known memory limit, a linked job that no bounded route can run and that no estimate shows to
+fit is held whole and sends the memory notice. The one refusal left for it is a single input table that the engine can
+see, before reading it, is over the limit. This rule changes no job that ran before it: each keeps its route, reason, notice and floor. The
+`full_frame_reject_rows` rule is unchanged. No plan hash of another job, artifact shape, output value or config key
+changes.
+
 **Pre-GA change (one memory notice, and two refusals lifted, MEM-NOTICE, 2026-12-31).** A job that holds its data and
 may need more memory than there is sends `route/memory_may_not_fit`, and records `quality_metrics["memory_notice"]`
 and `RoutePlan.memory` (`need_bytes`, `limit_bytes`, `limit_is_container`). `RoutePlan.memory_notice_due` says whether
@@ -2906,6 +2924,12 @@ or with no price or no known memory limit. A caller that runs the engine for a p
 notice before it takes this version: print the event, show `RoutePlan.memory` when `memory_notice_due` is set, and drop
 any text for `fk_sequential_fit_unverified`. Known limits: `explain_pipeline` reads what it read before, which with the resident fallback includes the whole table. The notice can come after the pandas copy a resident transform makes. A mixed generate-and-mask job and a sequential job without a sink are not priced for the output they keep. The price counts characters where text takes more than one byte for each, and it may read a Parquet footer a second time. No plan hash, artifact shape,
 output value or config key changes.
+
+**Pre-GA correction (one output_format on both ends of a link, LINKED-DATE, 2027-01-01).** Breaking, no
+shim: a relationship whose parent and child column do not declare the same `output_format`, or where
+only one declares one, is refused when the plan is compiled, with
+`declared_type_strategy_incompatible`. A job whose two ends write the key the same way joins as before.
+No config key, plan hash, artifact shape, vault format or golden baseline changes.
 
 ## Pre-GA corpus action item
 

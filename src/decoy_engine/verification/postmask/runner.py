@@ -22,6 +22,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import asdict, replace
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
@@ -32,39 +33,54 @@ from decoy_engine.detection import whole_columns
 from decoy_engine.detection.types import DetectorRun
 from decoy_engine.internal.cell_identity import IdentityFacts, IdentityFailure
 from decoy_engine.internal.cell_text import detector_text, numpy_bytes_as_objects
-from decoy_engine.internal.memory_limit import parse_megabytes
 from decoy_engine.plan.column_access import TableWrites
 from decoy_engine.profiling import MEMORY_LIMIT, passes_through
 from decoy_engine.verification.postmask import _model_findings
 from decoy_engine.verification.postmask._blocked import severity_counts
 from decoy_engine.verification.postmask._column_facts import (
-    ColumnFacts,
     cell_view,
-    column_facts,
+    column_facts,  # noqa: F401 - the name `table_facts` reads here, and tests patch here
     compare_or_failure,
     standalone_writes,
+)
+from decoy_engine.verification.postmask._contracts import (
+    OutputContract,
+    compare_column,
+    contracted,
+    output_contracts,
 )
 from decoy_engine.verification.postmask._date_sentinels import (
     DeclaredSentinels,
     annotate_findings,
-    compare_without_sentinels,
     declared_sentinels,
 )
 from decoy_engine.verification.postmask._kept import (
     Column,
-    Kept,
     KeptRows,
     Subset,
-    judge_left_rows,
-    must_change_columns,
-    rows_of,
+    batch_subset,
 )
 from decoy_engine.verification.postmask._keys import KeyResult, with_memory_marker
-from decoy_engine.verification.postmask._stream_input import CellView, TableBatches, from_table
+from decoy_engine.verification.postmask._lineup import (
+    TypedRun,
+    as_written,
+    batch_baseline,
+    blocked,
+)
+from decoy_engine.verification.postmask._stream_input import (
+    CellView,
+    TableBatches,
+    from_table,
+    limit_megabytes,
+)
+from decoy_engine.verification.postmask._table_facts import (
+    TableResult,
+    distribution_rows,
+    suite_facts,
+    with_judged,
+)
 from decoy_engine.verification.postmask.distribution import (
     DistributionInput,
-    check_distribution,
-    distribution_value_columns,
     warn_only,
 )
 from decoy_engine.verification.postmask.fk_preservation import fk_findings
@@ -73,7 +89,7 @@ from decoy_engine.verification.postmask.fk_preservation import fk_findings
 from decoy_engine.verification.postmask.policy_validation import (
     policy_findings as check_policy_validation,
 )
-from decoy_engine.verification.postmask.residual_pii import configured_columns, residual_pii_error
+from decoy_engine.verification.postmask.residual_pii import residual_pii_error
 from decoy_engine.verification.postmask.residual_pii import (
     residual_pii_findings as check_residual_pii,
 )
@@ -100,6 +116,8 @@ def run_post_mask(
     writes: Mapping[str, TableWrites] | None = None,
     _scratch: Path | None = None,
     _kept: Mapping[Column, KeptRows] | None = None,
+    _typed: TypedRun | None = None,
+    _judged: Mapping[str, TableResult] = MappingProxyType({}),
 ) -> dict[str, Any]:
     """Run all three post-mask check categories + assemble the report.
 
@@ -133,15 +151,12 @@ def run_post_mask(
             caller that knows them passes it; without it every row is judged.
 
     Returns:
-        A post-scan-integrity/v3 report dict. JSON-serializable (every
-        field is a primitive or list of dataclass-asdict'd findings).
-        Caller persists this to JobPostScanIntegrityReport.report_json.
-
+        A post-scan-integrity/v3 report dict, JSON-serializable, for the caller to persist.
     Raises:
-        TypeError: if the frame dicts are not actually dicts of
-            DataFrames or config is not a dict. Programming errors;
-            the platform hook converts these into a single error-row
-            report so the FE has something to show.
+        TypeError: the frame dicts are not dicts of DataFrames or config is not a dict. The
+            platform hook turns these into a single error-row report.
+
+    A column's `output_format` is not read back here: source and output are compared as given.
     """
     if not isinstance(source_frames, dict) or not isinstance(output_frames, dict):
         raise TypeError(
@@ -161,9 +176,13 @@ def run_post_mask(
             if keys is None:
                 key_scratch = fileaccess.stage_child(stage, "keys")
         counted: list[KeyResult] = []
+        declared = declared_sentinels(config)
+        contracts = output_contracts(config) if _typed else {}
+        # Keys and distribution read the sources as given, before the removals.
+        compared, lined, problem = as_written(source_frames, output_frames, _typed, declared)
         report = _assemble(
             config,
-            lambda: _frame_tables(source_frames, output_frames, declared_sentinels(config)),
+            lambda: _frame_tables(dict(lined), output_frames, declared, contracts),
             lambda: fk_findings(
                 config, source_frames, output_frames, keys, _scratch=key_scratch, _counted=counted
             ),
@@ -174,9 +193,11 @@ def run_post_mask(
             distribution=distribution,
             writes=writes,
             kept=_kept or {},
-            subset=_frame_subset(source_frames, output_frames, declared_sentinels(config)),
+            subset=_frame_subset(compared, output_frames, declared, contracts),
+            judged=_judged,
         )
-        return with_memory_marker(report, counted if keys is None else keys)
+        problem = problem or next((r.problem for r in _judged.values() if r.problem), None)
+        return with_memory_marker(blocked(report, problem), counted if keys is None else keys)
 
 
 def run_post_mask_tables(
@@ -190,15 +211,24 @@ def run_post_mask_tables(
     distribution: DistributionInput | None = None,
     writes: Mapping[str, TableWrites] | None = None,
     _kept: Mapping[Column, KeptRows] | None = None,
+    _typed: TypedRun | None = None,
 ) -> dict[str, Any]:
     """`run_post_mask` over tables the run holds as batches. The caller counted the declared keys
     (`check_keys`) and owns `scratch`; the column suite reads the tables in bounded batches. Regex
-    detectors only: a model ask keeps its run resident (`post_scan_resident_reason`)."""
-    if _megabytes(memory_limit) > _megabytes(MEMORY_LIMIT):
+    detectors only: a model ask keeps its run resident (`post_scan_resident_reason`).
+
+    A column's `output_format` is not read back here: source and output are compared as given.
+    """
+    if limit_megabytes(memory_limit) > limit_megabytes(MEMORY_LIMIT):
         raise ValueError("run_post_mask_tables: memory_limit is above the post-scan cap")
+    sources, outputs = dict(source_tables), dict(output_tables)
+    lined, problem = sources, None
+    if _typed:
+        outputs = contracted(output_tables, config)
+        lined, outputs, problem = batch_baseline(sources, outputs, _typed.removed, _typed.spelled)
     report = _assemble(
         dict(config),
-        lambda: (dict(source_tables), dict(output_tables), {}),
+        lambda: (lined, outputs, {}),
         lambda: fk_findings(config, {}, {}, keys),
         scratch=scratch,
         memory_limit=memory_limit,
@@ -206,34 +236,18 @@ def run_post_mask_tables(
         distribution=distribution,
         writes=writes,
         kept=_kept or {},
-        subset=_batch_subset(source_tables, output_tables),
+        subset=batch_subset(sources, outputs),
     )
-    return with_memory_marker(report, keys)
-
-
-def _batch_subset(
-    sources: Mapping[str, TableBatches], outputs: Mapping[str, TableBatches]
-) -> Subset:
-    def subset(
-        table: str, column: str, source_rows: Any, output_rows: Any
-    ) -> tuple[TableBatches | None, TableBatches]:
-        source = sources.get(table)
-        if source_rows is None or source is None or column not in source.schema.names:
-            source = None
-        else:
-            source = rows_of(source, column, source_rows)
-        return source, rows_of(outputs[table], column, output_rows)
-
-    return subset
+    return with_memory_marker(blocked(report, problem), keys)
 
 
 def _frame_subset(
     sources: Mapping[str, pd.DataFrame],
     outputs: Mapping[str, pd.DataFrame],
     declared: Mapping[tuple[str, str], DeclaredSentinels],
+    contracts: Mapping[str, Mapping[str, OutputContract]],
 ) -> Subset:
-    """The subset of resident frames, built as the whole frames are, so a column's cells are
-    compared the same way."""
+    """The subset of resident frames, built and compared as the whole frames are."""
 
     def subset(
         table: str, column: str, source_rows: Any, output_rows: Any
@@ -243,22 +257,13 @@ def _frame_subset(
         cells = _first_columns(sources[table]) if table in sources else {}
         if source_rows is not None and column in cells:
             src[table] = cells[column][source_rows].to_frame(column)
-        source_side, output_side, failed = _frame_tables(src, out, declared)
+        source_side, output_side, failed = _frame_tables(src, out, declared, contracts)
         if failed:
             raise ValueError("post-scan rows could not be split")
         answers = whole_columns(_first_columns(outputs[table])[column].to_frame(column))
         return source_side.get(table), replace(output_side[table], whole_columns=answers)
 
     return subset
-
-
-def _megabytes(limit: str) -> int:
-    limit_mb = parse_megabytes(limit)
-    if limit_mb is None:
-        raise ValueError("run_post_mask_tables: memory_limit must look like '512MB'")
-    if limit_mb == 0:
-        raise ValueError("run_post_mask_tables: memory_limit must be above zero")
-    return limit_mb
 
 
 def _native(series: pd.Series) -> pa.Array | None:
@@ -309,17 +314,19 @@ def _frame_identity(
     src_view: CellView,
     out_view: CellView,
     declared: DeclaredSentinels | None,
+    contract: OutputContract | None,
 ) -> IdentityFacts | IdentityFailure:
     refused = src_view.refused or out_view.refused
     if refused:
         return IdentityFailure(refused)
-    return compare_without_sentinels(compare_or_failure, src, out, declared)
+    return compare_column(contract, compare_or_failure, src, out, declared)
 
 
 def _frame_tables(
     source_frames: dict[str, pd.DataFrame],
     output_frames: dict[str, pd.DataFrame],
     declared: Mapping[tuple[str, str], DeclaredSentinels] | None = None,
+    contracts: Mapping[str, Mapping[str, OutputContract]] | None = None,
 ) -> tuple[dict[str, TableBatches], dict[str, TableBatches], dict[str, str]]:
     """Both sides as tables. Each column's identity and distinct counts are read from the frame
     cells first, so no Arrow conversion decides them. A name whose frame cannot be converted at
@@ -346,11 +353,14 @@ def _frame_tables(
                         src_views[c],
                         out_views[c],
                         (declared or {}).get((name, c)),
+                        (contracts or {}).get(name, {}).get(c),
                     )
                     for c, series in out_cols.items()
                     if c in src_cols
                 }
-            out[name] = replace(out_table, identity=identity)
+            out[name] = replace(
+                out_table, identity=identity, contracts=(contracts or {}).get(name, {})
+            )
         except Exception as exc:
             if passes_through(exc):
                 raise
@@ -374,6 +384,7 @@ def _assemble(
     writes: Mapping[str, TableWrites] | None = None,
     kept: Mapping[Column, KeptRows],
     subset: Subset,
+    judged: Mapping[str, TableResult] = MappingProxyType({}),
 ) -> dict[str, Any]:
     residual_pii: list[ResidualPIIFinding] = []
     fk_preservation: list[FKPreservationFinding] = []
@@ -395,10 +406,12 @@ def _assemble(
     # One facts pass feeds both column checks. A table or column that fails is isolated: its
     # error is recorded by class name and the other tables and columns are still checked.
     source_tables, output_tables, failed = get_tables()
-    facts, suite_failed, left = _suite_facts(
+    source_tables, output_tables, kept = with_judged(judged, source_tables, output_tables, kept)
+    facts, suite_failed, left = suite_facts(
         source_tables,
         output_tables,
         config,
+        judged=judged,
         kept=kept,
         subset=subset,
         scratch=scratch,
@@ -461,19 +474,15 @@ def _assemble(
         ]
 
     # Rows are `warning` at most while the check is warn-only; a table it cannot read is a row too.
-    distribution_rows = (
-        warn_only(
-            check_distribution(
-                distribution,
-                output_tables,
-                facts,
-                failed,
-                scratch=scratch,
-                memory_limit=memory_limit,
-            )
-        )
-        if distribution is not None
-        else None
+    rows = distribution_rows(
+        distribution,
+        output_tables,
+        facts,
+        failed,
+        judged,
+        scratch=scratch,
+        memory_limit=memory_limit,
+        shape=warn_only,
     )
 
     # Tally severity counters for the FE summary line.
@@ -483,7 +492,7 @@ def _assemble(
             *residual_pii,
             *fk_preservation,
             *policy_validation,
-            *(distribution_rows or ()),
+            *(rows or ()),
         )
     )
 
@@ -505,55 +514,10 @@ def _assemble(
         pass_failed_with=pass_failed_with,
         generated_at=datetime.now(timezone.utc).isoformat(),
         detectors=models[1].runs() if models is not None else (DetectorRun("regex", None),),
-        tables_checked=tables_checked,
-        distribution=distribution_rows,
+        tables_checked=tuple(dict.fromkeys((*tables_checked, *judged))),
+        distribution=rows,
     )
     return _report_to_dict(report)
-
-
-def _suite_facts(
-    source_tables: Mapping[str, TableBatches],
-    output_tables: Mapping[str, TableBatches],
-    config: Mapping[str, Any],
-    *,
-    kept: Mapping[Column, KeptRows],
-    subset: Subset,
-    scratch: Path,
-    memory_limit: str,
-    distribution: DistributionInput | None = None,
-) -> tuple[dict[str, dict[str, ColumnFacts]], dict[str, str], dict[Column, Kept]]:
-    """Facts for every output column, per output table, against its source when it has one, and
-    the class name of the error for each table whose facts could not be computed. Output null
-    counts and moments are tallied only for the columns a distribution check reads. A column
-    with rows left on purpose is then judged over its other rows (`_kept`), and returned."""
-    declared = declared_sentinels(config)
-    facts: dict[str, dict[str, ColumnFacts]] = {}
-    failed: dict[str, str] = {}
-    for name, table in output_tables.items():
-        try:
-            facts[name] = column_facts(
-                source_tables.get(name),
-                table,
-                table.schema.names,
-                scratch=scratch,
-                memory_limit=memory_limit,
-                value_columns=distribution_value_columns(distribution, name),
-                identity=table.identity,
-                sentinels={c: d for (t, c), d in declared.items() if t == name},
-            )
-        except Exception as exc:
-            if passes_through(exc):
-                raise
-            failed[name] = type(exc).__name__
-    facts, left = judge_left_rows(
-        facts,
-        kept,
-        subset,
-        strict=must_change_columns(configured_columns(config)),
-        scratch=scratch,
-        memory_limit=memory_limit,
-    )
-    return facts, failed, left
 
 
 def _report_to_dict(report: PostMaskReport) -> dict[str, Any]:

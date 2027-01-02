@@ -150,12 +150,18 @@ def judge_then_seal(
 
     Resident outputs no route fed are fed without a source (a compared one fails closed), and
     ``sink``'s staged tables must all have been seen. A failing check raises here, before the
-    seal, so a rejected run leaves no sealed artifact."""
+    seal, so a rejected run leaves no sealed artifact. The post-scan verdict on resident outputs
+    is taken here too, before the seal; a staged run's verdict comes at its commit, and its route
+    aborts the cast run when that blocks."""
+    from decoy_engine.execution.pipeline.post_scan import active_gate
+
     session = active_validation_session()
     if session is not None:
         session.observe_unobserved(outputs or {}, {})
         staged = getattr(sink, "staged_tables", None)
         session.close(published=staged() if callable(staged) else ())
+    if (gate := active_gate()) is not None:
+        gate.verdict_before_seal(outputs or {}, sink)
     if cast_run is None:
         return None
     metrics["declared_casting"], token = cast_run.finish()

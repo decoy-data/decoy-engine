@@ -58,6 +58,7 @@ from decoy_engine.verification.postmask._keys import (
     keys_report,
     with_memory_marker,
 )
+from decoy_engine.verification.postmask._lineup import TypedRun
 from decoy_engine.verification.postmask._stream_input import (
     TableBatches,
     from_lazy,
@@ -98,6 +99,7 @@ __all__ = [
     "ResidualPIIFinding",
     "Severity",
     "TableBatches",
+    "TypedRun",
     "blocked_error",
     "check_keys",
     "from_lazy",

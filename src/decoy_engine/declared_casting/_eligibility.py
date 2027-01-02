@@ -21,6 +21,8 @@ from decoy_engine._arrow_types import holds_text
 from decoy_engine.contracts import (
     declared_casting as C,  # noqa: N812 -- short alias for the contract namespace
 )
+from decoy_engine.contracts.declared_casting import ONE_TYPE
+from decoy_engine.contracts.relationship_ends import relationship_ends
 from decoy_engine.declared_casting import _catalog
 from decoy_engine.reasons import ReasonCode
 
@@ -93,36 +95,6 @@ def has_contracts(plan: Any) -> bool:
     return bool(_columns(plan))
 
 
-# The types whose cast gives one Arrow type on every chunk. A decimal or a currency rebuilds its
-# precision per chunk (`chunk_stability`), so it stays resident.
-# Tuples, not sets: the config is raw here and a value need not be hashable.
-_ONE_TYPE = ("string", "integer", "date")
-# The `error_policy` values that keep every row: the default, `fail` and `null`.
-_KEEPS_ROWS = (None, "fail", "null")
-
-
-def declared_needs_resident(config: Mapping[str, Any]) -> bool:
-    """Whether some declared column keeps the run's output resident.
-
-    A sink stages every chunk and commits once, at the end of the run, so a value that fails on a
-    late row publishes nothing, and `error_policy: null` counts the same in any split. What still
-    needs the whole output: quarantine, which removes rows and seals them; an ``output_format``,
-    which renders after masking; and a type that is not one Arrow type on every chunk. Reads the
-    config alone, and admits only the values it names."""
-    for table in config.get("tables") or ():
-        columns = table.get("columns") if isinstance(table, Mapping) else None
-        for column in columns or ():
-            if not isinstance(column, Mapping) or column.get("logical_type") is None:
-                continue
-            if (
-                column["logical_type"] not in _ONE_TYPE
-                or column.get("error_policy") not in _KEEPS_ROWS
-                or column.get("output_format") is not None
-            ):
-                return True
-    return False
-
-
 def contract_model(column: Any) -> C.DeclaredColumnContractV1:
     from decoy_engine.plan._types import unfreeze_json
 
@@ -167,17 +139,7 @@ def orphan_tolerant_parent_tables(source: Any) -> frozenset[str]:
 def relationship_endpoints(source: Any) -> frozenset[tuple[str, str]]:
     """``(table, column)`` ends of every relationship, from a Plan, a config mapping or the
     config's relationship list itself."""
-    out: set[tuple[str, str]] = set()
-    for edge in _edges(source):
-        get = edge.get if isinstance(edge, Mapping) else lambda k, _e=edge: getattr(_e, k, None)
-        ends = [get("parent"), *(get("children") or ())]
-        for end in ends:
-            if end is None:
-                continue
-            table = end.get("table") if isinstance(end, Mapping) else end.table
-            cols = end.get("columns") if isinstance(end, Mapping) else end.columns
-            out.update((str(table), str(c)) for c in cols or ())
-    return frozenset(out)
+    return frozenset(relationship_ends(_edges(source)))
 
 
 def _requirements(
@@ -432,7 +394,7 @@ def chunk_stability(config: Mapping[str, Any], table: str) -> tuple[frozenset[st
                 continue
             model = C.build_contract(fields)
             rendered = model.output_format is not None
-            if rendered or model.logical_type in _ONE_TYPE:
+            if rendered or model.logical_type in ONE_TYPE:
                 stable.add(col["name"])
             else:
                 unstable.add(col["name"])

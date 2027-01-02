@@ -172,6 +172,11 @@ def is_text_or_view(t: pa.DataType) -> bool:
     return is_text(t) or (view is not None and bool(view(t)))
 
 
+def holds_text_or_view(t: pa.DataType) -> bool:
+    """`holds_text`, or `string_view`, plain or dictionary-encoded."""
+    return is_text_or_view(t.value_type if pa.types.is_dictionary(t) else t)
+
+
 def is_binary_or_view(t: pa.DataType) -> bool:
     """True for `binary`, `large_binary` and `binary_view`; not for a fixed width."""
     view = getattr(pa.types, "is_binary_view", None)

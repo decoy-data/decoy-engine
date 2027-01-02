@@ -17,11 +17,14 @@ import pyarrow as pa
 from decoy_engine.detection import batches_are_whole, stated_columns
 from decoy_engine.fileaccess.adapters import arrow as arrow_adapter
 from decoy_engine.internal.cell_identity import IdentityFacts, IdentityFailure
+from decoy_engine.internal.memory_limit import parse_megabytes
 from decoy_engine.profiling import KEY_BATCH_ROWS, KeyBatches
+from decoy_engine.verification.postmask._contracts import Compare, OutputContract, compare_column
 
 if TYPE_CHECKING:
     # Imported for typing only: decoy_engine.profile imports the profiling package.
     from decoy_engine.profile import LazySource
+    from decoy_engine.verification.postmask._date_sentinels import DeclaredSentinels
 
 
 @dataclass(frozen=True)
@@ -60,6 +63,27 @@ class TableBatches:
     # column -> whether the whole column holds whole decimals, filled on first use. A subset of
     # rows is handed the answers of the column it was taken from.
     whole_columns: dict[str, bool] = field(default_factory=dict)
+    # The columns the engine itself reads as (typed, text) pairs (a source table only). Never
+    # told from a column's shape: a caller's struct can carry any field names.
+    paired: frozenset[str] = frozenset()
+    # Column -> how its published cells are read back for identity (an output table only).
+    contracts: Mapping[str, OutputContract] = field(default_factory=dict)
+
+    def compare(
+        self,
+        column: str,
+        compare: Compare,
+        source: pa.Array,
+        out: pa.Array,
+        declared: DeclaredSentinels | None,
+    ) -> IdentityFacts | IdentityFailure:
+        """The identity of `column` of this output against `source` (`compare_column`)."""
+        return compare_column(self.contracts.get(column), compare, source, out, declared)
+
+    def sides(self, column: str, source: pa.Array, out: pa.Array) -> tuple[Any, Any]:
+        """`source` and `out` as the values to compare cell by cell."""
+        contract = self.contracts.get(column)
+        return (source, out) if contract is None else contract.sides(source, out)
 
     @contextmanager
     def reading(self, column: str) -> Iterator[None]:
@@ -192,3 +216,12 @@ def key_batches(table: TableBatches, columns: Sequence[str]) -> KeyBatches:
             yield pa.RecordBatch.from_arrays(arrays, schema=typed)
 
     return KeyBatches(typed, batches, table.bounded)
+
+
+def limit_megabytes(limit: str) -> int:
+    limit_mb = parse_megabytes(limit)
+    if limit_mb is None:
+        raise ValueError("run_post_mask_tables: memory_limit must look like '512MB'")
+    if limit_mb == 0:
+        raise ValueError("run_post_mask_tables: memory_limit must be above zero")
+    return limit_mb

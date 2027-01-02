@@ -112,7 +112,14 @@ def rows_of(table: TableBatches, column: str, mask: np.ndarray) -> TableBatches:
     schema = pa.schema([table.schema.field(table.schema.names.index(column))])
     answers = table.whole_answer(column)
     return TableBatches(
-        table.name, schema, int(mask.sum()), read, table.bounded, whole_columns=answers
+        table.name,
+        schema,
+        int(mask.sum()),
+        read,
+        table.bounded,
+        whole_columns=answers,
+        contracts=table.contracts,
+        paired=table.paired,
     )
 
 
@@ -211,6 +218,7 @@ def _survivor(
     if source is None or source.num_rows != output.num_rows:
         return None
     hits: dict[str, int] = {}
+    cells = 0  # the covered cells that hold a value: the rate is out of these
     pairs = paired_batches(
         source.read([column], KEY_BATCH_ROWS),
         output.read([column], KEY_BATCH_ROWS),
@@ -219,8 +227,10 @@ def _survivor(
     for before, after in pairs:
         if before is None:
             continue
-        cells = zip(read_cells(before.column(0)), read_cells(after.column(0)), strict=True)
-        same = np.array([cells_same(x, y) for x, y in cells], dtype=bool)
+        cells += len(after) - after.column(0).null_count
+        typed, published = output.sides(column, before.column(0), after.column(0))
+        pairs_of_cells = zip(read_cells(typed), read_cells(published), strict=True)
+        same = np.array([cells_same(x, y) for x, y in pairs_of_cells], dtype=bool)
         if not same.any():
             continue
         series = arrow_to_series(
@@ -238,7 +248,7 @@ def _survivor(
     if not hits:
         return None
     detector = max(sorted(hits), key=lambda name: hits[name])
-    return DetectorRate(detector, 1.0, "high", hits[detector])
+    return DetectorRate(detector, hits[detector] / max(cells, 1), "high", hits[detector])
 
 
 def with_left_rows(
@@ -372,3 +382,19 @@ def left_model_findings(
         )
         for finding in findings
     ]
+
+
+def batch_subset(
+    sources: Mapping[str, TableBatches], outputs: Mapping[str, TableBatches]
+) -> Subset:
+    def subset(
+        table: str, column: str, source_rows: Any, output_rows: Any
+    ) -> tuple[TableBatches | None, TableBatches]:
+        source = sources.get(table)
+        if source_rows is None or source is None or column not in source.schema.names:
+            source = None
+        else:
+            source = rows_of(source, column, source_rows)
+        return source, rows_of(outputs[table], column, output_rows)
+
+    return subset

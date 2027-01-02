@@ -533,7 +533,7 @@ def decide_route(ctx: PipelineRunContext) -> RouteDecision:
         engine_version=ctx.engine_version,
         prepared_tables=ctx.prepared.prepared,
         mixed_admitted=mixed is not None,
-        source_loader_schemas=ctx.source_loader_schemas,
+        source_loader_schemas=(ctx.source_loader_schemas or {}) if ctx.source_loader else None,
         deferred_probes=ctx.deferred_probes,
     )
     execution_plan_decision, route_chunked, keep_lazy = _pipeline_routing.decide_chunk_route(

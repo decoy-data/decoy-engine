@@ -19,7 +19,7 @@ Design constraints (per CONTRIBUTING.md):
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 if TYPE_CHECKING:
@@ -168,9 +168,12 @@ class QuarantineSummary:
         total_quarantined: Count of DISTINCT rows removed from the main
             output (deduplicated by (table, row_index)). Equals the
             number of lines written to the quarantine JSONL file.
+        rows_by_table: Distinct rows removed from each table that is in the
+            outputs and lost one. The values add up to total_quarantined.
     """
 
     enabled: bool
     output_path: str
     counts_by_trigger: dict[str, int]
     total_quarantined: int
+    rows_by_table: dict[str, int] = field(default_factory=dict)
