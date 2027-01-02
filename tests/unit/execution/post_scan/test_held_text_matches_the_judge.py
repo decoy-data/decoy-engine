@@ -10,11 +10,14 @@ from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
-import pyarrow.parquet as pq
+import pyarrow.csv as pacsv
 import pytest
 
+from decoy_engine import reasons
+from decoy_engine.config import PipelineConfig
 from decoy_engine.declared_casting import DeclaredCastRun, profile_descriptors
 from decoy_engine.execution import run_pipeline
+from decoy_engine.execution._errors import ExecutionError
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
 from decoy_engine.profile import build_lazy_source
 from tests._keyed_secret import THROWAWAY_KEY_PROVIDER
@@ -54,6 +57,11 @@ def test_a_finished_run_holds_no_source_spelling(
         knobs["sink"] = ParquetTransactionalSink(tmp_path / "out")
 
     with without_companion():
+        if route == "chunked" and quarantine:  # a stream run cannot keep its output resident
+            with pytest.raises(ExecutionError) as refused:
+                run_pipeline(config, sources, engine_version="held", **knobs)
+            assert refused.value.code == reasons.runtime.STREAMING_UNAVAILABLE
+            return
         run_pipeline(config, sources, engine_version="held", **knobs)
 
     assert held == [False]
@@ -74,10 +82,10 @@ def _held_at_finish(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
     return held
 
 
-def _declared_tables(rows: int) -> dict[str, tuple[pa.Table, dict[str, Any]]]:
+def _declared_tables(rows: int, shared: str | None = None) -> dict[str, Any]:
     data = pa.table({"v": [f"{i:06d}" for i in range(rows)]})
     return {
-        name: (data, {**shapes.INTEGER, "strategy": "hash", "namespace": name})
+        name: (data, {**shapes.INTEGER, "strategy": "hash", "namespace": shared or name})
         for name in ("a", "b")
     }
 
@@ -100,21 +108,32 @@ def test_two_streamed_tables_of_a_split_keep_no_spelling(
 def test_a_small_resident_table_does_not_turn_capture_on_for_a_lazy_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Out of core stages its declared tables in name order: the resident `a` is cast whole, then
-    the lazy `b` is cast batch by batch into a sink."""
+    """Out of core stages its declared tables in name order: the resident `c` is cast whole, then
+    the lazy `t` is cast batch by batch into a sink."""
     held = _held_at_finish(monkeypatch)
-    config = shapes._config(tmp_path, _declared_tables(400))
-    config["post_scan"] = {"integrity": True}
-    lazy = {n: build_lazy_source(n, d) for n, d in profile_descriptors(config).items()}
-    sources = {"a": pq.read_table(tmp_path / "a.parquet"), "b": lazy["b"]}
-
-    run_pipeline(
-        config,
-        sources,
-        engine_version="held",
-        execution_mode="out_of_core",
-        sink=ParquetTransactionalSink(tmp_path / "out"),
-        key_provider=THROWAWAY_KEY_PROVIDER,
+    texts = _texts()
+    config = _job(tmp_path, "out-of-core", texts)
+    numbers = [f"{i:06d}" for i in range(len(texts["s"]))]
+    (tmp_path / "c.csv").write_text(
+        "ref,m\n" + "".join(f"{k},{m}\n" for k, m in zip(texts["s"], numbers, strict=True))
     )
+    declared = {"logical_type": "integer", "parse_format": {"id": "integer/ascii/v1"}}
+    next(t for t in config["tables"] if t["name"] == "c")["columns"].append(
+        {"name": "m", "strategy": "hash", "namespace": "m", **declared}
+    )
+    config = PipelineConfig.model_validate(config).model_dump()
+    lazy = {n: build_lazy_source(n, d) for n, d in profile_descriptors(config).items()}
+    types = pacsv.ConvertOptions(column_types={"ref": pa.string(), "m": pa.string()})
+    sources = {"c": pacsv.read_csv(tmp_path / "c.csv", convert_options=types), "t": lazy["t"]}
+
+    with without_companion():
+        run_pipeline(
+            config,
+            sources,
+            engine_version="held",
+            execution_mode="out_of_core",
+            sink=ParquetTransactionalSink(tmp_path / "out"),
+            key_provider=THROWAWAY_KEY_PROVIDER,
+        )
 
     assert held == {}
