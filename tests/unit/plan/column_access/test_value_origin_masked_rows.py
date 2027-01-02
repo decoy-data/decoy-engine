@@ -129,15 +129,51 @@ def test_a_composite_provider_replaces_its_head_whatever_the_strategy_says() -> 
     assert not origins.of("t", "email").kept
 
 
-def test_a_composite_head_is_written_on_every_row_even_with_a_when() -> None:
-    """The run lets the provider write its bundle without the head's `when:`."""
-    head = {
-        "name": "email",
-        "strategy": "faker",
-        "provider": "composite_name_email",
-        "provider_config": {"field": "email"},
-        "when": "email != ''",
-    }
-    config = {"tables": [{"name": "t", "columns": [head]}]}
-    origins = ValueOrigins.from_config(config, get_default_registry())
-    assert origins.masked_rows("t", "email") == "all"
+_GATE = "keep == 1"
+_JOINT = {
+    "reference": "us_zip5_city_state",
+    "columns": ["zip", "city", "state"],
+    "key_by": "pid",
+}
+_COMPOSITE_WITH_WHEN = {
+    "name": "email",
+    "strategy": "faker",
+    "provider": "composite_name_email",
+    "provider_config": {"field": "email"},
+    "when": _GATE,
+}
+_CITY = {"name": "city", "strategy": "joint_mask", "provider_config": _JOINT}
+_ZIP = {"name": "zip", "strategy": "hash", "namespace": "zip"}
+
+
+@pytest.mark.parametrize(
+    ("columns", "column", "kind", "kept", "rows"),
+    [
+        # A composite head runs without its `when:`: written on every row.
+        ([_COMPOSITE_WITH_WHEN], "email", ("email", "regex"), False, "all"),
+        # A scalar passthrough with a `when:` leaves every cell.
+        ([{"name": "ssn", "strategy": "passthrough", "when": _GATE}], "ssn", _SSN, True, "none"),
+        # Two writers, each under the gate: rows with `keep == 0` keep their value.
+        (
+            [{**_CITY, "when": _GATE}, {**_ZIP, "when": _GATE}],
+            "zip",
+            ("us_zip", "regex"),
+            False,
+            "some",
+        ),
+        # The same gated hash beside a sibling that writes every row: nothing is left.
+        ([_CITY, {**_ZIP, "when": _GATE}], "zip", ("us_zip", "regex"), False, "all"),
+    ],
+    ids=["composite_head", "scalar_passthrough", "two_gated_writers", "ungated_sibling"],
+)
+def test_a_gated_rule_is_answered_alike_by_unmask_and_the_pre_run_check(
+    columns: list[dict[str, Any]], column: str, kind: tuple[str, str], kept: bool, rows: str
+) -> None:
+    registry = get_default_registry()
+    config = {"tables": [{"name": "t", "columns": columns}]}
+    origins = ValueOrigins.from_config(config, registry)
+
+    assert origins.of("t", column).kept is kept
+    assert origins.masked_rows("t", column, kind) == rows
+    # The post-scan side exempts no row in any of these, and judges the whole column.
+    assert origins.row_rule("t", column) is None
