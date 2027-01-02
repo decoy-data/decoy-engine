@@ -98,3 +98,18 @@ def test_a_default_export_withholds_a_record_with_a_key_it_does_not_declare() ->
 def test_a_writer_refuses_a_key_it_does_not_declare() -> None:
     with pytest.raises(RecordError):
         make("evidence", _manifest(later_key="csv"), labels={})
+
+
+@pytest.mark.parametrize("setting", ["unset", True, False])
+def test_a_default_export_keeps_the_exact_width_setting_as_written(setting: object) -> None:
+    layout: dict[str, Any] = {"columns": [{"name": "id", "start": 0, "width": 8}]}
+    if setting != "unset":
+        layout["exact_record_width"] = setting
+    env = make("evidence", _manifest(format="fixed_width", layout=layout), labels={})
+    lines = records.export_lines([raw_of(env)], producer=PRODUCER, exported_at=T0)
+    _header, item = records.read_export(lines)
+    shown = item.record.raw["payload"]["input_fingerprints"]["claims"]["layout"]
+    if setting == "unset":
+        assert "exact_record_width" not in shown
+    else:
+        assert shown["exact_record_width"] is setting

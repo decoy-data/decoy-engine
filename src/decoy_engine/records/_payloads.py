@@ -15,6 +15,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    SerializerFunctionWrapHandler,
     StrictBool,
     StrictFloat,
     StrictInt,
@@ -22,6 +23,7 @@ from pydantic import (
     StringConstraints,
     ValidationError,
     field_validator,
+    model_serializer,
     model_validator,
 )
 from pydantic_core import InitErrorDetails, PydanticCustomError
@@ -69,7 +71,15 @@ class ExportLayout(_Model):
     manifest still reads; export proves a layout against this model instead."""
 
     columns: Annotated[tuple[LayoutColumn, ...], Field(min_length=1)]
-    exact_record_width: StrictBool = False
+    # Unset, true and false are three different settings, so an absent key stays absent.
+    exact_record_width: StrictBool | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_width(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if data.get("exact_record_width") is None:
+            data.pop("exact_record_width", None)
+        return data
 
 
 class OutputFingerprint(FileFingerprint):
