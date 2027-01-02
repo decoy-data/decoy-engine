@@ -582,6 +582,8 @@ def run_sequential(
                     del ctx.group_anchor_snapshots[snap_key]
                 release_table(ctx, table)
                 exact.failed_cells.release(table)
+                if cast_run is not None:
+                    cast_run.release_table(table)  # written and judged: its cast batch goes too
 
                 # Release any parent map whose every child consumer is now done.
                 for edge in graph.edges:

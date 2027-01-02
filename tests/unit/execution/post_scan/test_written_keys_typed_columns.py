@@ -169,3 +169,27 @@ def test_a_declaration_that_needs_the_whole_output_is_not_admitted(
     lazy = {n: build_lazy_source(n, d) for n, d in profile_descriptors(config).items()}
 
     assert not written_keys_admitted(config, lazy)
+
+
+def test_a_sequential_run_holds_no_cast_batch_when_it_finishes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The route evicts a table's frame after it writes it, and its whole cast batch with it, whether
+    or not a column check judged the table."""
+    from decoy_engine.declared_casting._boundary import DeclaredCastRun
+
+    monkeypatch.setenv(written.SECRET_VAR, "5a" * 32)
+    held: list[tuple[str, ...]] = []
+    real = DeclaredCastRun.finish
+
+    def finish(self: DeclaredCastRun) -> Any:
+        held.append(tuple(self._whole))
+        return real(self)
+
+    monkeypatch.setattr(DeclaredCastRun, "finish", finish)
+    config = _job(tmp_path, "integer", "fpe", "parquet")
+
+    result = _run(config, sink=written.WrittenSink())
+
+    assert result.quality_metrics["execution"]["execution_mode"] == "sequential"
+    assert held == [()]

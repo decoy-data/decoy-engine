@@ -127,8 +127,6 @@ class JudgedTables:
             scratch=self._scratch(),
             models=self._detectors is not None,
         )
-        if cast_run is not None:
-            cast_run.release_table(table)  # the judged table's raw rows are not needed again
 
     def judge_resident(
         self,
