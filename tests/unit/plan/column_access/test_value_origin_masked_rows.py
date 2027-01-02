@@ -127,3 +127,17 @@ def test_a_composite_provider_replaces_its_head_whatever_the_strategy_says() -> 
     origins = ValueOrigins.from_config(config, get_default_registry())
     assert origins.masked_rows("t", "email") == "all"
     assert not origins.of("t", "email").kept
+
+
+def test_a_composite_head_is_written_on_every_row_even_with_a_when() -> None:
+    """The run lets the provider write its bundle without the head's `when:`."""
+    head = {
+        "name": "email",
+        "strategy": "faker",
+        "provider": "composite_name_email",
+        "provider_config": {"field": "email"},
+        "when": "email != ''",
+    }
+    config = {"tables": [{"name": "t", "columns": [head]}]}
+    origins = ValueOrigins.from_config(config, get_default_registry())
+    assert origins.masked_rows("t", "email") == "all"
