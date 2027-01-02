@@ -549,21 +549,13 @@ class TestMaxRecordsValidation:
         )
 
 
-class TestFixedWidthByteVsCharacterCharacterization:
+class TestFixedWidthSlicesByCharacter:
     def test_read_fixed_width_slices_by_character_not_byte_offset(self, tmp_path: Path) -> None:
-        """CHARACTERIZATION, not a correctness claim: `FixedWidthLayout`
-        documents `start`/`width` as BYTE offsets (config._fixed_width
-        module docstring), but this reader decodes each line as UTF-8
-        and slices the decoded text by Python string index (character
-        position), not by encoded byte position. The two coincide for
-        ASCII-only data and diverge once a multibyte character appears.
+        """`start` and `width` count characters of the decoded UTF-8 line (decided 2027-01-01).
 
-        This pins TODAY's character-based behavior so a future switch to
-        true byte slicing -- tracked in
-        docs/plans/2026-07-22-input-format-parity.md:197 ("Fixed-width
-        core") -- shows up here as a reviewed, intentional change instead
-        of a silent one. Do not "fix" this test to assert byte slicing;
-        that is a separate, out-of-scope change.
+        "é" is one character and two UTF-8 bytes, so the first column ends after it. A file
+        written by byte positions is refused as a whole (`FixedWidthBytePositionsError`), and
+        `test_strict_frame` tests that.
         """
         layout = FixedWidthLayout.model_validate(
             {
@@ -574,10 +566,6 @@ class TestFixedWidthByteVsCharacterCharacterization:
             }
         )
         data = tmp_path / "multibyte.txt"
-        # "é" is one Python character but two UTF-8 bytes (0xC3 0xA9); a
-        # true byte-offset reader would not draw the column boundary
-        # after that single character the way this character-index
-        # reader does.
         data.write_text("éxyz\n", encoding="utf-8")
 
         df = read_fixed_width(str(data), layout)

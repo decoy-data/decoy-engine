@@ -20,6 +20,8 @@ __all__ = [
     "DECLARED_INTEGER_OVERFLOW",
     "DECLARED_OUTPUT_WIDTH_OVERFLOW",
     "DERIVE_RESULT_LENGTH_MISMATCH",
+    "FIXED_WIDTH_BYTE_POSITIONS",
+    "FIXED_WIDTH_OUTSIDE_COLUMNS_NOT_BLANK",
     "FIXED_WIDTH_PARSE_ERROR",
     "FIXED_WIDTH_RECORD_OVERLONG",
     "PROTECTED_QUARANTINE_ACCESS_DENIED",
@@ -104,6 +106,24 @@ FIXED_WIDTH_PARSE_ERROR = _d(
     retry=RetryClass.NEVER,
     phases=(Phase.RESOLVE, Phase.UNKNOWN),
     since="1.57.0",
+)
+FIXED_WIDTH_BYTE_POSITIONS = _d(
+    "fixed_width_byte_positions",
+    "Every line of a fixed-width file has the same length in bytes but not in characters, so the "
+    "file looks written by byte positions. Layout positions count characters. Save the file with "
+    "positions in characters, or in a one-byte encoding converted to UTF-8 by position.",
+    retry=RetryClass.NEVER,
+    phases=(Phase.RESOLVE, Phase.UNKNOWN),
+    since=UNRELEASED,
+)
+FIXED_WIDTH_OUTSIDE_COLUMNS_NOT_BLANK = _d(
+    "fixed_width_outside_columns_not_blank",
+    "A fixed-width line holds a character that is not a space between two columns or after the "
+    "last one. A value may have shifted out of its column. Fix the line or the layout, declare "
+    "the extra field as a column, or set exact_record_width to false.",
+    retry=RetryClass.NEVER,
+    phases=(Phase.RESOLVE, Phase.UNKNOWN),
+    since=UNRELEASED,
 )
 FIXED_WIDTH_RECORD_OVERLONG = _d(
     "fixed_width_record_overlong",

@@ -13,6 +13,7 @@ __all__ = [
     "DERIVED_PASSTHROUGH_OF_HIDDEN",
     "DRIFT_NOT_CHECKED",
     "FIT_JOINT_CELLS_TRUNCATED",
+    "FIXED_WIDTH_LINE_LENGTHS_DIFFER",
     "FORMAT_RULE_VIOLATION",
     "FPE_JOIN_GROUP_ACTIVE",
     "FPE_PARTIAL_PLAINTEXT_DISCLOSURE",
@@ -103,6 +104,12 @@ DRIFT_NOT_CHECKED = _d(
 )
 FIT_JOINT_CELLS_TRUNCATED = _d(
     "fit_joint_cells_truncated", "Fit joint cells truncated.", since="1.22.0"
+)
+FIXED_WIDTH_LINE_LENGTHS_DIFFER = _d(
+    "fixed_width_line_lengths_differ",
+    "Lines of a fixed-width source differ in length from its first line. A value may have "
+    "shifted into the next column.",
+    since=UNRELEASED,
 )
 FORMAT_RULE_VIOLATION = _d("format_rule_violation", "Format rule violation.")
 FPE_JOIN_GROUP_ACTIVE = _d("fpe_join_group_active", "FPE join group active.")

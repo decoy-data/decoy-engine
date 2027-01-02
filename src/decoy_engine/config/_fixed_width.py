@@ -9,7 +9,7 @@ Keep it minimal -- every field earns its place.
 Design decisions (pin these; do not silently redefine them elsewhere):
 
 - `start` is 0-based. Together with `width` it defines a half-open
-  byte range `[start, start + width)` -- the same convention as Python
+  range of characters `[start, start + width)` of the decoded UTF-8 line -- the same convention as Python
   string slicing (`line[start:start + width]`) and pandas.read_fwf's
   `colspecs`, so there is exactly one way to read the numbers.
 - Record model: newline-delimited. Each line in the file is one
@@ -23,20 +23,22 @@ Design decisions (pin these; do not silently redefine them elsewhere):
   A column whose `start` falls before the previous column's end is
   rejected as malformed -- this single rule catches both overlapping
   ranges and out-of-order columns in one check. Gaps between columns
-  (unused byte ranges) are allowed.
+  (unused character ranges) are allowed.
 
 Known gaps -- documented, not fixed here (S4 scope; flagged for S7):
 
-- **Trailing bytes past the last column's end are tolerated by
-  design.** The reader only rejects a record *shorter* than
-  `record_width` (row-width mismatch); a record *longer* than that has
-  its extra trailing bytes silently ignored, matching the plain
-  `(start, width)`-slicing convention this layout uses (there is no
-  "record length" field to violate). This is NOT the same thing as
+- **What lies outside the columns is checked, not read.** A record
+  *shorter* than `record_width` is refused (row-width mismatch). By
+  default a gap between columns and any text past the last column must
+  be spaces, and lines that differ in length from the first line are
+  counted for one run warning; `exact_record_width` (see below) sets
+  the mode. These checks catch a value shifted out of its column when
+  the shift pushes a character into a gap or past the end, or changes
+  the line length. This is NOT the same thing as
   detecting a **misaligned** layout: a layout whose columns are too
   narrow, or offset by a constant amount, for the actual data will
   still slice and cast "successfully" -- it will simply read the wrong
-  bytes into each column, with no error. There is no structural way to
+  characters into each column, with no error. There is no structural way to
   detect this from the spec alone (a too-narrow layout looks identical
   to a correct one that happens to have a shorter `record_width`). The
   S7 authoring UI is the intended mitigation: render a parse-preview
@@ -73,8 +75,8 @@ from decoy_engine.errors import ConfigRuleError
 class FixedWidthColumn(BaseModel):
     """One column of a fixed-width record layout.
 
-    `start` + `width` describe the half-open byte range `[start, start
-    + width)` within each record. `pad` is the single fill character
+    `start` + `width` describe the half-open range of characters `[start, start
+    + width)` within each record (a character of the decoded UTF-8 line, not a byte). `pad` is the single fill character
     used to pad the value out to `width` (default space); `align`
     tells the reader which side the pad lives on and therefore which
     side to strip: `"left"` (default) means the value is left-justified
@@ -108,11 +110,11 @@ class FixedWidthLayout(BaseModel):
     name_check = names_checked((("columns", "*", "name"),))
 
     columns: list[FixedWidthColumn] = Field(..., min_length=1)
-    # F06: when true a record must be EXACTLY `record_width` long. The default keeps the
-    # documented "trailing bytes are tolerated" behaviour for every existing layout; a layout
-    # feeding a declared-casting column opts in so an over-length record is a framing error, not a
-    # value that bleeds into the next field.
-    exact_record_width: bool = False
+    # Unset: a character outside the columns must be a space, and lines of a length other than
+    # the first line's are counted for one warning. True: also every line is EXACTLY
+    # `record_width` long (a declared-casting column needs this, so an over-length record is a
+    # framing error and never a value that bleeds into the next field). False: neither check.
+    exact_record_width: bool | None = None
 
     @classmethod
     def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
@@ -123,7 +125,7 @@ class FixedWidthLayout(BaseModel):
     @model_serializer(mode="wrap")
     def _omit_default_exact_width(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         data: dict[str, Any] = handler(self)
-        if data.get("exact_record_width") is False:
+        if data.get("exact_record_width") is None:
             data.pop("exact_record_width", None)
         return data
 

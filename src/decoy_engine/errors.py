@@ -502,6 +502,28 @@ class FixedWidthRecordOverlongError(FixedWidthParseError):
     code: str = reasons.runtime.FIXED_WIDTH_RECORD_OVERLONG
 
 
+class FixedWidthOutsideColumnsError(FixedWidthParseError):
+    """A character outside the declared columns of a fixed-width line is not a space.
+
+    A gap between columns, or text past the last column, holds something the layout does not
+    read: a value shifted out of its column, or a field the layout leaves out. The message holds
+    the line and the position only.
+    """
+
+    code: str = reasons.runtime.FIXED_WIDTH_OUTSIDE_COLUMNS_NOT_BLANK
+
+
+class FixedWidthBytePositionsError(FixedWidthParseError):
+    """Every line of a fixed-width file has the same length in bytes, but not in characters.
+
+    The columns of a layout count characters of the decoded UTF-8 line. A file whose lines agree
+    in bytes and differ in characters was written by byte positions, so its multi-byte characters
+    would shift every field after them. The message holds a line number, never content.
+    """
+
+    code: str = reasons.runtime.FIXED_WIDTH_BYTE_POSITIONS
+
+
 class ParquetFixedListNullError(DecoyError):
     """Parquet cannot round-trip a null fixed-size list cell."""
 
@@ -543,6 +565,8 @@ __all__ = [
     "EmptyParentPoolError",
     "EnvFlagError",
     "FKPreservationError",
+    "FixedWidthBytePositionsError",
+    "FixedWidthOutsideColumnsError",
     "FixedWidthParseError",
     "FixedWidthRecordOverlongError",
     "FixedWidthWriteError",
