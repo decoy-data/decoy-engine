@@ -158,6 +158,14 @@ def test_validation_and_sampling_read_the_same_stats() -> None:
     assert type(spec.stats) is dict and spec.stats["exact_values"] is not None
 
 
+def test_missing_or_null_stats_means_empty() -> None:
+    snap = _exact()
+    snap["columns"]["x"]["stats"] = None
+    with pytest.raises(StatisticalSpecError) as refused:
+        load_spec(_cfg(allow_real_categories=True), snapshot=snap)
+    assert refused.value.code != "statistical_snapshot_schema_mismatch"
+
+
 @pytest.mark.parametrize("shape", ["pairs", "text"])
 def test_stats_that_is_not_an_object_is_refused_without_a_value(shape: str) -> None:
     snap = _exact()
@@ -176,9 +184,12 @@ def _distribution(entry: dict[str, Any], **extra: Any) -> pd.Series:
     return ColumnGenerator(seed=42).generate_column(50, col, "t", {})
 
 
-def test_the_distribution_generator_asks_for_the_same_consent() -> None:
+@pytest.mark.parametrize("layout", ["nested", "flat"])
+def test_the_distribution_generator_asks_for_the_same_consent(layout: str) -> None:
     entry = fit(pd.DataFrame({"x": [4.99] * 400}), cell_format=False)["columns"]["x"]
     assert entry["stats"]["exact_values"] is not None
+    if layout == "flat":
+        entry = {"kind": "numeric", **entry["stats"]}
     with pytest.raises(StatisticalSpecError) as refused:
         _distribution(entry)
     assert refused.value.code == CODE
@@ -191,6 +202,8 @@ def test_the_distribution_generator_keeps_a_histogram_only_snapshot() -> None:
         "stats": {"bin_edges": [0.0, 1.0, 2.0], "bin_counts": [5, 5]},
     }
     assert len(_distribution(entry)) == 50
+    flat = {"kind": "numeric", **entry["stats"]}
+    assert len(_distribution(flat)) == 50
 
 
 def test_the_summary_lists_observed_sentinel_dates_in_snapshot_order() -> None:

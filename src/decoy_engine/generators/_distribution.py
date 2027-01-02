@@ -96,7 +96,8 @@ class _DistributionMixin:
         if kind == "numeric":
             require_numbers_consent(
                 column_name,
-                snapshot.get("stats") or {},
+                # The sampler reads its fields from `stats` or from the top level; so does this.
+                {**snapshot, **(snapshot.get("stats") or {})},
                 allowed=column_config.get("allow_real_categories") is True,
             )
             return self._generate_distribution_numeric(num_rows, snapshot, seed)

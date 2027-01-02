@@ -115,8 +115,9 @@ def snapshot_kept_value_columns(
     """The columns of a `distribution-snapshot/v1` that keep real source values, in the order of
     `snapshot["columns"]`: labels (`top_values`), numbers (`exact_values`), observed sentinel
     dates, and every column of a joint table that holds cells. A quantile grid is interpolated
-    and needs no consent, so it is not listed. A fit keeps exact numbers for a column that was
-    not flagged when it has at most 30 distinct values, each on at least 10 rows.
+    and needs no consent, so it is not listed. A plain fit can keep exact numbers for a column that
+    was not flagged (at most 30 distinct values, each on at least 10 rows); what counts is whether
+    the column holds a non-null `exact_values` block.
 
     A column is left out for DP only when its name is in `dp_verified`, the columns the compiler
     verified as a DP release (a bare string counts as one name), and it records a carrier: the
