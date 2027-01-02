@@ -105,7 +105,7 @@ STATISTICAL_REAL_CATEGORIES_NOT_ALLOWED = _d(
 STATISTICAL_REAL_NUMBERS_NOT_ALLOWED = _d(
     "statistical_real_numbers_not_allowed",
     "Statistical real numbers not allowed.",
-    since=UNRELEASED,
+    since="1.59.0",
 )
 STATISTICAL_SNAPSHOT_INDEX_OUT_OF_RANGE = _d(
     "statistical_snapshot_index_out_of_range", "Statistical snapshot index out of range."

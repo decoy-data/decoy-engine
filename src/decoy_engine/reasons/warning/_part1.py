@@ -109,7 +109,7 @@ FIXED_WIDTH_LINE_LENGTHS_DIFFER = _d(
     "fixed_width_line_lengths_differ",
     "Lines of a fixed-width source differ in length from its first line. A value may have "
     "shifted into the next column.",
-    since=UNRELEASED,
+    since="1.59.0",
 )
 FORMAT_RULE_VIOLATION = _d("format_rule_violation", "Format rule violation.")
 FPE_JOIN_GROUP_ACTIVE = _d("fpe_join_group_active", "FPE join group active.")

@@ -114,7 +114,7 @@ FIXED_WIDTH_BYTE_POSITIONS = _d(
     "positions in characters, or in a one-byte encoding converted to UTF-8 by position.",
     retry=RetryClass.NEVER,
     phases=(Phase.RESOLVE, Phase.UNKNOWN),
-    since=UNRELEASED,
+    since="1.59.0",
 )
 FIXED_WIDTH_OUTSIDE_COLUMNS_NOT_BLANK = _d(
     "fixed_width_outside_columns_not_blank",
@@ -123,7 +123,7 @@ FIXED_WIDTH_OUTSIDE_COLUMNS_NOT_BLANK = _d(
     "the extra field as a column, or set exact_record_width to false.",
     retry=RetryClass.NEVER,
     phases=(Phase.RESOLVE, Phase.UNKNOWN),
-    since=UNRELEASED,
+    since="1.59.0",
 )
 FIXED_WIDTH_RECORD_OVERLONG = _d(
     "fixed_width_record_overlong",
