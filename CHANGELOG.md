@@ -16,6 +16,10 @@ trim that drops a corrected section needs a new archive tag first.
 
 ## [Unreleased]
 
+### Added
+
+- a strategy entry of an evidence record may say whether its rule has a condition (`conditional`). A record without it reads as before.
+
 ## [0.28.38] - 2027-01-01
 
 ### Breaking for consumers

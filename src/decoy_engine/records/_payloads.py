@@ -96,10 +96,25 @@ class Timing(_Model):
     peak_memory_delta_kb: Number | None
 
 
-class Strategy(_Model):
+class _StrategyRules(SharedRules):
+    """The rule of `conditional`, run by the write model and the decoder's read model."""
+
+    @field_validator("conditional", mode="after", check_fields=False)
+    @classmethod
+    def _conditional_is_said(cls, value: Any) -> Any:
+        # Runs only when the key is present, so an explicit null is refused here.
+        if value is None:
+            raise PydanticCustomError("conditional_value", "conditional is true or false")
+        return value
+
+
+class Strategy(_Model, _StrategyRules):
     table: Name
     column: Name
     strategy: Name
+    # Whether the configured rule has a `when`. Additive: absent says "not recorded" and stays
+    # absent, so an older record keeps its bytes; it is never given a stored default.
+    conditional: StrictBool | None = None
 
 
 class _BindingRules(SharedRules):
