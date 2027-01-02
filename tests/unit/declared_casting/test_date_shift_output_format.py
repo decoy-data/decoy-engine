@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from decoy_engine.plan._errors import PlanCompileError
+from decoy_engine.plan import PlanCompileError
 from tests.acceptance._f06_support import column, config, run, text_table, write_csv
 from tests.native._declared_casting_support import (
     ONE_TABLE,
@@ -301,3 +301,27 @@ def test_a_link_with_one_declared_end_is_refused_at_compile(tmp_path: Path, decl
     with pytest.raises(PlanCompileError) as info:
         run(raw, sources)
     assert info.value.code == "declared_type_strategy_incompatible"
+
+
+def test_the_refusal_names_the_parent_when_its_table_and_column_names_are_long() -> None:
+    # 64 + 1 + 64 characters: each name is valid alone, the joined text is over the name limit.
+    from decoy_engine.plan._checks_declared_casting import compile_declared_casting_contract
+
+    table, key = "p" * 64, "k" * 64
+    raw = {
+        "tables": [
+            {"name": table, "columns": [{**date_column(), "name": key}]},
+            {"name": "child", "columns": [{**date_column(None), "name": "day"}]},
+        ],
+        "relationships": [
+            {
+                "parent": {"table": table, "columns": [key]},
+                "children": [{"table": "child", "columns": ["day"]}],
+            }
+        ],
+    }
+    with pytest.raises(PlanCompileError) as info:
+        compile_declared_casting_contract(raw)
+    assert info.value.code == "declared_type_strategy_incompatible"
+    assert info.value.path == "tables.child.columns.day"
+    assert info.value.reference == f"{table}.{key}"
