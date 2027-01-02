@@ -14,23 +14,25 @@ import pyarrow as pa
 
 
 class SourceTexts:
-    """`columns` maps each table to the columns whose text to keep. `chunks` keeps the text of a
-    table cast chunk by chunk too; without it only a table cast whole keeps its text."""
+    """`columns` maps each table to the columns whose text to keep. Whether a cast keeps its text is
+    an argument of that cast; without one, `chunks` (asked at each batch) says whether the run holds
+    its output. Nothing here is set for the whole run by one table."""
 
     def __init__(
         self, columns: Mapping[str, Sequence[str]], *, chunks: bool | Callable[[], bool]
     ) -> None:
-        self.whole = False  # set by a route that casts a table whole
         self._chunks = chunks if callable(chunks) else lambda: chunks  # asked at each batch
         self._columns = {t: tuple(c) for t, c in columns.items() if c}
         self._parts: dict[str, list[pa.Table]] = {}
         self._rows: dict[str, list[int]] = {}
 
-    def keep(self, table: str, src: pa.Table, offset: int, dropped: Sequence[int]) -> None:
+    def keep(
+        self, table: str, src: pa.Table, offset: int, dropped: Sequence[int], wanted: bool | None
+    ) -> None:
         """One batch of `table` as read: `offset` is the absolute row of its first row and
-        `dropped` the indices within it that the cast removed."""
+        `dropped` the indices within it that the cast removed. `wanted` is the cast's own answer."""
         names = [c for c in self._columns.get(table, ()) if c in src.column_names]
-        if not (names and (self.whole or self._chunks())):
+        if not (names and (self._chunks() if wanted is None else wanted)):
             return
         gone = set(dropped)
         rows = [i for i in range(src.num_rows) if i not in gone]
