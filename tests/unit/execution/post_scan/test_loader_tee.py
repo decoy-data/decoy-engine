@@ -19,6 +19,7 @@ import pytest
 from decoy_engine import fileaccess, run_pipeline
 from decoy_engine.errors import PipelineValidationError
 from decoy_engine.execution._errors import ExecutionError
+from decoy_engine.execution.pipeline.post_scan import _bind
 from decoy_engine.execution.pipeline.post_scan import _gate as _post_scan
 from decoy_engine.fileaccess import RootedFileAccess
 from decoy_engine.profile import LazySource
@@ -431,7 +432,7 @@ def test_a_host_without_the_scratch_flags_keeps_the_deferral(
     was before the tee, and is not refused."""
     for flag in ("O_NOFOLLOW", "O_CLOEXEC", "O_DIRECTORY"):
         monkeypatch.delattr(os, flag, raising=False)
-    assert _post_scan.tee_supported() is False
+    assert _bind.tee_supported() is False
     cfg, _, _ = _job(tmp_path)
     result, routes = _loaded(cfg)
     assert routes == ["sequential"]

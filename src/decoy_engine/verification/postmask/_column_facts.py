@@ -57,8 +57,8 @@ from decoy_engine.profiling import KEY_BATCH_ROWS, column_distinct, passes_throu
 from decoy_engine.providers_v2 import get_default_registry
 from decoy_engine.verification.postmask._date_sentinels import (
     DeclaredSentinels,
-    compare_without_sentinels,
 )
+from decoy_engine.verification.postmask._lineup import typed_side
 from decoy_engine.verification.postmask._stream_input import CellView, TableBatches, key_batches
 
 
@@ -403,12 +403,12 @@ def cells_distinct_or_error(series: pd.Series) -> tuple[int, str | None]:
 def _distinct_or_error(
     table: TableBatches, column: str, scratch: Path, limit: str
 ) -> tuple[int, str | None]:
-    """The count, or zero and the class name of an uncoded failure of this one column. A frame
-    column has its own count (`CellView`), a type DuckDB counts exactly goes to DuckDB, any other
-    is counted within the memory limit. `verify` refuses a short or long stream."""
+    """The count, or zero and an uncoded failure's class name. A frame column has its own count
+    (`CellView`); other types go to DuckDB or a bounded count, and `verify` checks the rows."""
     view = table.cell_views.get(column)
     if view is not None:
         return view.distinct, view.distinct_error
+    table = typed_side(table, column)
     counted, verify = _counted(table)
     if duckdb_countable(table.schema.types[table.schema.names.index(column)]):
         count, error = _count_or_error(
@@ -488,11 +488,11 @@ def column_facts(
     for src_batch, out_batch in pairs:
         for c in wanted:
             if src_batch is not None and c in compared and tallies[c].error is None:
-                # Typed arrays straight to the authority; one column that cannot be compared does
-                # not take the other columns down with it.
+                # Typed arrays to the authority; one bad column does not take the others down.
                 _add_identity(
                     tallies[c],
-                    compare_without_sentinels(
+                    output.compare(
+                        c,
                         compare_or_failure,
                         _column(src_batch, c),
                         _column(out_batch, c),

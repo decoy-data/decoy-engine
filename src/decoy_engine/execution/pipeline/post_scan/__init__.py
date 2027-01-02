@@ -4,8 +4,7 @@ Callers outside the package import the functions below from here, never from `_g
 underscore modules.
 """
 
-from decoy_engine.execution.pipeline.post_scan._gate import (
-    PostScanGate,
+from decoy_engine.execution.pipeline.post_scan._bind import (
     active_gate,
     bind_gate,
     note_quarantined,
@@ -15,6 +14,7 @@ from decoy_engine.execution.pipeline.post_scan._gate import (
     tee_reader,
     unreadable_inputs,
 )
+from decoy_engine.execution.pipeline.post_scan._gate import PostScanGate
 from decoy_engine.execution.pipeline.post_scan._written import WrittenKeys
 
 __all__ = [

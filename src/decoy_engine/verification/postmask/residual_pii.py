@@ -101,6 +101,8 @@ def check_residual_pii(
     the module docstring); without it a leak on a PII-like producer is invisible. Severity comes
     from the configured strategy, then the source comparison. The writer query is the one a run
     with this config compiles (`standalone_writes`).
+
+    A column's `output_format` is not read back here: source and output are compared as given.
     """
     schemas = {name: [str(c) for c in df.columns] for name, df in output_frames.items()}
     try:

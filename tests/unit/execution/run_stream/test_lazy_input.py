@@ -28,6 +28,7 @@ from decoy_engine.declared_casting import DeclaredCastRun
 from decoy_engine.execution import _pipeline_auto_chunk as ac
 from decoy_engine.execution import _transactional_sink
 from decoy_engine.execution._pandas_adapter import PandasExecutionAdapter
+from decoy_engine.execution.pipeline.post_scan import _bind
 from decoy_engine.execution.pipeline.post_scan import _gate as _post_scan
 from decoy_engine.execution.pipeline.post_scan._gate import PostScanGate
 from decoy_engine.plan._checks_declared_casting import compile_declared_casting_contract
@@ -683,14 +684,14 @@ def _gated_lane(
     cfg: dict[str, Any], sources: Mapping[str, Any]
 ) -> tuple[PostScanGate, str, dict[str, pa.Table]]:
     gate = PostScanGate(cfg, sources=sources)
-    token = _post_scan._ACTIVE.set(gate)
+    token = _bind._ACTIVE.set(gate)
     try:
         outputs: dict[str, pa.Table] = {}
         for name, source in sources.items():
             got, *_rest = _lane_call(cfg, source, table=name)
             outputs.update(got)
     finally:
-        _post_scan._ACTIVE.reset(token)
+        _bind._ACTIVE.reset(token)
     assert not gate.output_unreadable and not gate.ran  # M-E5f: the lane never handed it a sink
     verdict_gate, verdict = _gate_over(cfg, sources, outputs)
     return verdict_gate, verdict, outputs

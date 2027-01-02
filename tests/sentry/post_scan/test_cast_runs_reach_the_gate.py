@@ -11,7 +11,7 @@ from tests.sentry._call_resolution import resolved_call_scopes
 
 EXECUTION = Path(__file__).resolve().parents[3] / "src" / "decoy_engine" / "execution"
 OPENERS = ("open_cast_run", "DeclaredCastRun")
-HELPER = "pipeline/post_scan/_gate.py::open_gated_cast_run"
+HELPER = "pipeline/post_scan/_bind.py::open_gated_cast_run"
 # Types one table's columns for its transforms to read; no route runs on it.
 TYPED_VIEW = "_transforms_table.py::_source_columns"
 GATE = EXECUTION / "pipeline" / "post_scan"

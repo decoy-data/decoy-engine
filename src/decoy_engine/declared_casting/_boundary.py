@@ -44,6 +44,7 @@ from decoy_engine.declared_casting._cleanup import (
     report_cleanup_failure,
 )
 from decoy_engine.declared_casting._eligibility import contract_model, input_type_fits
+from decoy_engine.declared_casting._texts import SourceTexts
 
 _R = reasons.runtime
 
@@ -254,9 +255,9 @@ class DeclaredCastRun:
         self._receipt: P.QuarantineReceipt | None = None
         self._last_cleanup = NOT_NEEDED
         self._written: set[tuple[str, int]] = set()
+        self._texts: SourceTexts | None = None
 
     # -- public entry points -------------------------------------------------------------------
-
     def tables(self) -> frozenset[str]:
         return frozenset(self._tables)
 
@@ -304,6 +305,8 @@ class DeclaredCastRun:
         typed = pa.table({n: replaced.get(n, src.column(n)) for n in names})
         raw = src if any(c.policy == "quarantine" for c in cols) else None
         dropped = [i for i, p in enumerate(positions) if ledger.is_quarantined(table, p)]
+        if record and self._texts is not None:
+            self._texts.keep(table, src, offset, dropped)
         if not dropped:
             return CastBatch(typed, positions, offset, raw, typed)
         if record:
@@ -381,6 +384,8 @@ class DeclaredCastRun:
 
         out = dict(sources)
         self._by_chunk = split.dispatched if split is not None else ()
+        if self._texts is not None:
+            self._texts.whole = True
         for table in self._tables:
             if table in sources and table not in self._by_chunk:
                 self._whole[table] = self.cast_batch(table, materialize_source(sources[table]))
@@ -389,8 +394,7 @@ class DeclaredCastRun:
 
     def full_sources(self, sources: Mapping[str, Any]) -> dict[str, Any]:
         """``sources`` with each whole-table cast batch swapped for its rows from before any
-        quarantine drop (typed, parse and format drops both kept): the one view a membership scan
-        reads, so a dropped row's value still counts as source."""
+        quarantine drop: a membership scan reads it, so a dropped value still counts as source."""
         out = dict(sources)
         for table, batch in self._whole.items():
             if table in out and batch.full is not None:
@@ -430,6 +434,10 @@ class DeclaredCastRun:
         gone = self._ledger.is_quarantined
         keep = [i for i, p in enumerate(batch.positions) if not gone(table, p)]
         return batch.table.take(pa.array(keep, pa.int64()))
+
+    def release_table(self, table: str) -> None:
+        """Let go of the whole-table cast batch of `table` (it can hold the raw rows)."""
+        self._whole.pop(table, None)
 
     def removed_rows(self, table: str) -> int:
         """How many rows of `table` quarantine removed, at parse or at format."""

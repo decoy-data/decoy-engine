@@ -20,6 +20,7 @@ from decoy_engine.execution._chunked_output_sink import decide_output_mode
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
 from decoy_engine.execution._transforms_gate import post_scan_resident_for
 from decoy_engine.execution.pipeline import post_scan as _post_scan_pkg
+from decoy_engine.execution.pipeline.post_scan import _bind
 from decoy_engine.execution.pipeline.post_scan import _gate as _post_scan
 from decoy_engine.fileaccess import STAGE_MARKER
 from decoy_engine.verification.postmask import PostScanBlockedError
@@ -148,9 +149,10 @@ def test_regex_integrity_takes_the_bounded_route_with_a_staged_sink(
 def test_a_failing_column_finding_on_a_staged_commit_publishes_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
-    monkeypatch.setattr(
-        _post_scan, "run_post_mask_tables", _failing_suite("child", "pid"), raising=False
-    )
+    # Sequential judges each table as it writes it, so its staged report is put together by
+    # `run_post_mask`; out of core reads the staged files in batches.
+    entry = "run_post_mask" if route == "sequential" else "run_post_mask_tables"
+    monkeypatch.setattr(_post_scan, entry, _failing_suite("child", "pid"), raising=False)
     out = tmp_path / "published"
     exc = _blocked(
         lambda: _run(_config(tmp_path, integrity=True), route, sink=ParquetTransactionalSink(out))
@@ -166,7 +168,7 @@ def test_a_staged_run_is_held_back_when_the_column_suite_cannot_run(
     def boom(*args: Any, **kwargs: Any) -> Any:
         raise RuntimeError("CANARY-7f3a")
 
-    monkeypatch.setattr(_post_scan, "run_post_mask_tables", boom, raising=False)
+    monkeypatch.setattr(_post_scan, "run_post_mask", boom, raising=False)
     out = tmp_path / "published"
     with pytest.raises(PostScanBlockedError) as caught:
         _run(_config(tmp_path, integrity=True), "sequential", sink=ParquetTransactionalSink(out))
@@ -214,7 +216,7 @@ def test_the_unified_slice_takes_regex_integrity_and_runs_the_gate_on_its_return
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ran_before_settle: list[bool] = []
-    real = _post_scan.settle
+    real = _bind.settle
 
     def settle(gate: Any, ctx: Any, result: Any) -> Any:
         ran_before_settle.append(gate.ran)
@@ -275,9 +277,14 @@ def test_the_unified_slice_return_runs_the_gate_between_render_and_seal(
     order: list[str] = []
     outputs = {"t": pa.table({"c": ["a"]})}
     gate = _post_scan.PostScanGate({"post_scan": {"integrity": True}})
-    monkeypatch.setattr(gate, "run_resident", lambda *a, **k: order.append("gate"), raising=False)
+
+    def ran(*a: Any, **k: Any) -> None:
+        order.append("gate")
+        gate.ran = True  # the seal point asks for the verdict once: it finds it taken
+
+    monkeypatch.setattr(gate, "run_resident", ran, raising=False)
     result = ExecutionResult(outputs=outputs, warnings=())
-    token = _post_scan._ACTIVE.set(gate)
+    token = _bind._ACTIVE.set(gate)
     try:
         _render_and_seal(
             _FakeCastRun(order) if with_cast else None,
@@ -287,7 +294,7 @@ def test_the_unified_slice_return_runs_the_gate_between_render_and_seal(
             config={},
         )
     finally:
-        _post_scan._ACTIVE.reset(token)
+        _bind._ACTIVE.reset(token)
     assert order == (["post_mask", "gate", "finish"] if with_cast else ["gate"])
 
 
@@ -302,7 +309,7 @@ def test_a_blocking_gate_leaves_no_seal(monkeypatch: pytest.MonkeyPatch) -> None
         raise PostScanBlockedError({"schema_version": "post-scan-integrity/v3"})
 
     monkeypatch.setattr(gate, "run_resident", block, raising=False)
-    token = _post_scan._ACTIVE.set(gate)
+    token = _bind._ACTIVE.set(gate)
     try:
         with pytest.raises(PostScanBlockedError):
             _render_and_seal(
@@ -313,5 +320,5 @@ def test_a_blocking_gate_leaves_no_seal(monkeypatch: pytest.MonkeyPatch) -> None
                 config={},
             )
     finally:
-        _post_scan._ACTIVE.reset(token)
+        _bind._ACTIVE.reset(token)
     assert order == ["post_mask"]

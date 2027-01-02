@@ -56,6 +56,8 @@ def check_policy_validation(
 
     Returns:
         List of PolicyValidationFinding (one per configured column).
+
+    A column's `output_format` is not read back here: source and output are compared as given.
     """
     findings: list[PolicyValidationFinding] = []
 

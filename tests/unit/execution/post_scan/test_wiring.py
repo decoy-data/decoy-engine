@@ -23,6 +23,7 @@ from decoy_engine.execution._chunked_input import capture_source_facts
 from decoy_engine.execution._publication_observer import observed_commit
 from decoy_engine.execution._transactional_sink import ParquetTransactionalSink
 from decoy_engine.execution.pipeline import post_scan as _post_scan_pkg
+from decoy_engine.execution.pipeline.post_scan import _bind
 from decoy_engine.execution.pipeline.post_scan import _gate as _post_scan
 from decoy_engine.execution.pipeline.post_scan._gate import PostScanGate
 from decoy_engine.reason_adapter import reason_from_exception
@@ -129,11 +130,11 @@ def test_at16_a_blocking_verdict_commits_nothing_on_every_no_sink_route(
 def test_at16_a_commit_into_a_sink_the_gate_cannot_read_is_deferred_and_goes_through() -> None:
     sink = RecordingSink()
     gate = PostScanGate({"relationships": [{"x": 1}]})
-    token = _post_scan._ACTIVE.set(gate)
+    token = _bind._ACTIVE.set(gate)
     try:
         observed_commit(sink)
     finally:
-        _post_scan._ACTIVE.reset(token)
+        _bind._ACTIVE.reset(token)
     assert gate.output_unreadable and sink.calls == [("commit",)]
 
 
@@ -141,11 +142,11 @@ def test_at16_a_gate_that_ran_lets_the_commit_through() -> None:
     sink = RecordingSink()
     gate = PostScanGate({"relationships": [{"x": 1}]})
     gate.ran = True
-    token = _post_scan._ACTIVE.set(gate)
+    token = _bind._ACTIVE.set(gate)
     try:
         observed_commit(sink)
     finally:
-        _post_scan._ACTIVE.reset(token)
+        _bind._ACTIVE.reset(token)
     assert sink.calls == [("commit",)]
 
 
@@ -335,18 +336,18 @@ def test_at14_a_duplicated_canary_key_is_counted_not_quoted(
 def test_the_gate_is_bound_for_the_run_and_unbound_after(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert _post_scan.active_gate() is None
+    assert _bind.active_gate() is None
     seen: list[PostScanGate | None] = []
-    real = _post_scan.settle
+    real = _bind.settle
 
     def spy(gate: PostScanGate, *args: Any) -> Any:
-        seen.append(_post_scan.active_gate())
+        seen.append(_bind.active_gate())
         return real(gate, *args)
 
     monkeypatch.setattr(_post_scan_pkg, "settle", spy)
     _run(_config(tmp_path), "full_frame")
     assert len(seen) == 1 and seen[0] is not None and seen[0].ran
-    assert _post_scan.active_gate() is None
+    assert _bind.active_gate() is None
 
 
 def test_at24_a_subset_run_checks_the_staged_inputs_not_the_whole_ones(

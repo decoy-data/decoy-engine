@@ -45,7 +45,7 @@ SITES: dict[tuple[str, str, str], int] = {
     ("execution/_chunked_output_sink.py", "resolver.observe", "_hold_back"): 1,
     ("execution/_chunked_output_sink.py", "resolver.observe", "_row_group_batches"): 1,
     ("execution/_pipeline_route_dispatch.py", "tee_reader", "execute_sequential_route"): 1,
-    ("execution/pipeline/post_scan/_gate.py", "gate.tee_reader", "tee_reader"): 1,
+    ("execution/pipeline/post_scan/_bind.py", "gate.tee_reader", "tee_reader"): 1,
 }
 
 
