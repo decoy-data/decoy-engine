@@ -22,6 +22,8 @@ trim that drops a corrected section needs a new archive tag first.
 
 - the `distribution` generator refuses a numeric snapshot that holds `exact_values` unless the column sets `allow_real_categories: true`
 - `exact_record_width` of a fixed-width layout is `true`, `false` or unset (`FixedWidthLayout.exact_record_width`), and an unset layout now refuses text outside its columns
+- one UTF-8 byte order mark at the start of a fixed-width file is removed in every mode, so the first field of such a file changes (it no longer holds U+FEFF)
+- a fixed-width file whose non-blank lines all have one length in bytes but more than one length in characters is refused as laid out by byte positions (`fixed_width_byte_positions`); `start` and `width` count characters
 - a generated `statistical` number column whose snapshot holds a non-null `exact_values` block needs `allow_real_categories: true` on the column, and a snapshot column whose `stats` is not an object is refused
 
 ### Changed (the distribution generator asks for the same consent, FIT-REAL-NUMBERS, 2027-01-02)
