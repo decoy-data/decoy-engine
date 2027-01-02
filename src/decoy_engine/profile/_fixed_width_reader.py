@@ -267,16 +267,12 @@ class RecordFailure:
 def _decode_line(raw_bytes: bytes, *, first: bool = False) -> str | None:
     """The line without its terminator, or None when it is not UTF-8.
 
-    On the first line of the file one UTF-8 byte order mark is removed before the line is cut, as
-    the CSV reader's `utf-8-sig` does, so every field of that line can change; a second one stays
-    in the data.
-
+    On the first line one UTF-8 byte order mark is removed before the line is cut, as the CSV
+    reader's `utf-8-sig` does, so every field of that line can change; a second one stays in data.
     Exactly one terminator is removed: `\r\n`, or `\n`. Any other carriage return stays in the
-    line as a character, so `A\r\r\n` is `A\r` (text outside the columns) and a last line that
-    ends in a lone `\r` with no `\n` keeps it.
-
-    Its own frame, so the `UnicodeDecodeError` (which holds the raw bytes) is
-    gone before the generator yields a failure.
+    line, so `A\r\r\n` is `A\r` (text outside the columns) and a last line that ends in a lone
+    `\r` keeps it. Its own frame, so the `UnicodeDecodeError` (which holds the raw bytes) is gone
+    before the generator yields a failure.
     """
     try:
         text = raw_bytes.decode("utf-8")
