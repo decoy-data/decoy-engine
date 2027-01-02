@@ -10,7 +10,11 @@ from typing import Any
 import pytest
 
 from decoy_engine import reasons
-from decoy_engine.errors import FixedWidthParseError, FixedWidthRecordOverlongError
+from decoy_engine.errors import (
+    FixedWidthBytePositionsError,
+    FixedWidthParseError,
+    FixedWidthRecordOverlongError,
+)
 from decoy_engine.profile._fixed_width_reader import read_fixed_width
 from decoy_engine.profile._lazy_fixed_width import FixedWidthLazySource
 from decoy_engine.profile._readers import FixedWidthFileSource
@@ -178,3 +182,65 @@ def test_a_last_line_that_ends_in_a_lone_carriage_return_keeps_it(tmp_path: Path
     with pytest.raises(FixedWidthParseError):
         read_fixed_width(path, ONE)
     assert read_fixed_width(path, {**ONE, "exact_record_width": False})["a"].tolist() == ["A", "B"]
+
+
+# Layout: a (0,1) and b (1,3), four characters wide.
+CHARS = {"columns": [{"name": "a", "start": 0, "width": 1}, {"name": "b", "start": 1, "width": 3}]}
+# "é" is two bytes. Both lines are 5 bytes long, 4 and 5 characters: written by byte positions.
+BYTE_FILE = ("éxyz\nabcde\n").encode()
+
+
+def _byte_file(tmp_path: Path, payload: bytes = BYTE_FILE) -> Path:
+    path = tmp_path / "f.dat"
+    path.write_bytes(payload)
+    return path
+
+
+def test_a_file_written_by_byte_positions_is_refused_with_a_line_number(tmp_path: Path) -> None:
+    with pytest.raises(FixedWidthBytePositionsError) as info:
+        read_fixed_width(_byte_file(tmp_path), CHARS)
+    assert info.value.code == reasons.runtime.FIXED_WIDTH_BYTE_POSITIONS
+    assert "line 2" in str(info.value) and "é" not in str(info.value)
+    assert "characters" in str(info.value)
+
+
+def test_the_count_and_the_lazy_read_refuse_the_same_file(tmp_path: Path) -> None:
+    path = _byte_file(tmp_path)
+    with pytest.raises(FixedWidthBytePositionsError):
+        FixedWidthFileSource(path, CHARS, table="t").row_count()
+    lazy = FixedWidthLazySource.from_descriptor(
+        {"type": "file", "format": "fixed_width", "path": str(path), "layout": CHARS}, table="t"
+    )
+    with pytest.raises(FixedWidthBytePositionsError):
+        _ = lazy.num_rows
+
+
+def test_false_turns_the_byte_position_check_off(tmp_path: Path) -> None:
+    frame = read_fixed_width(_byte_file(tmp_path), {**CHARS, "exact_record_width": False})
+    assert len(frame) == 2
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "éxyz\n".encode(),  # one line
+        b"abcd\nabcde\n",  # plain ASCII: bytes are characters
+        "éxyz\nabcd\n".encode(),  # bytes differ, so the length warning is the only word
+        "éxyz\nabcde\nabcdef\n".encode(),  # three byte lengths
+    ],
+)
+def test_other_files_are_not_refused_as_byte_written(tmp_path: Path, payload: bytes) -> None:
+    assert len(read_fixed_width(_byte_file(tmp_path, payload), CHARS)) >= 1
+
+
+def test_a_short_line_that_would_fit_in_bytes_names_the_byte_layout(tmp_path: Path) -> None:
+    layout = {"columns": [{"name": "a", "start": 0, "width": 3}]}
+    with pytest.raises(FixedWidthParseError) as info:
+        read_fixed_width(_byte_file(tmp_path, "éx\n".encode()), layout)  # 2 characters, 3 bytes
+    assert "written by byte positions" in str(info.value) and "é" not in str(info.value)
+    with pytest.raises(FixedWidthParseError) as plain:
+        read_fixed_width(_byte_file(tmp_path, b"ab\n"), layout)
+    assert "byte positions" not in str(plain.value)
+    with pytest.raises(FixedWidthParseError) as too_short:
+        read_fixed_width(_byte_file(tmp_path, "é\n".encode()), layout)  # 1 character, 2 bytes
+    assert "byte positions" not in str(too_short.value)

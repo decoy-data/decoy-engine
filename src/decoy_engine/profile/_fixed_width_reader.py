@@ -4,7 +4,7 @@ engine-finish-open-ended program).
 
 Record model (frozen by `FixedWidthLayout`, see `config._fixed_width`):
 each line in the file is one record. Every column is sliced from that
-line by its `[start, start + width)` half-open byte range (0-based
+line by its `[start, start + width)` half-open character range (0-based
 `start`), the declared pad character is stripped from the side implied
 by `align`, and the stripped string is cast to the column's declared
 type.
@@ -69,6 +69,7 @@ from decoy_engine._execution_error import name_repr, name_text
 from decoy_engine.config._fixed_width import FixedWidthColumn, FixedWidthLayout
 from decoy_engine.errors import (
     ConfigError,
+    FixedWidthBytePositionsError,
     FixedWidthOutsideColumnsError,
     FixedWidthParseError,
     FixedWidthRecordOverlongError,
@@ -308,6 +309,18 @@ def _decode_line(raw_bytes: bytes) -> str | None:
     return text
 
 
+def _byte_hint(line: str, required_width: int) -> str:
+    """Names byte positions as the likely cause of a short line whose length in bytes would fit.
+
+    Computed from the line already read, so it costs no second pass."""
+    if line.isascii() or len(line.encode("utf-8")) < required_width:
+        return ""
+    return (
+        " The line is long enough in bytes: the file may have been written by byte positions, "
+        "and layout positions count characters."
+    )
+
+
 def _frame_failure(
     line: str, spec: FixedWidthLayout, rendered: str, line_no: int
 ) -> RecordFailure | None:
@@ -326,6 +339,7 @@ def _frame_failure(
             f"{rendered}: line {line_no}: record is {len(line)} chars, "
             f"shorter than the layout's required {required_width} chars (row-width mismatch). "
             "Fix the line, or the column start and width values of the layout."
+            + _byte_hint(line, required_width)
         )
     else:
         return None
@@ -371,22 +385,43 @@ def _outside_failure(
 
 
 class _Lengths:
-    """Counts the lines whose length differs from the first line's. One integer of state."""
+    """Counts the lines whose length in characters differs from the first line's, and whether
+    every line has one length in bytes. A few integers of state."""
 
     def __init__(self) -> None:
         self._first: int | None = None
+        self._first_bytes = 0
+        self._same_bytes = True
         self._rows = 0
         self._first_line = 0
 
-    def see(self, length: int, line_no: int) -> None:
+    def see(self, line: str, line_no: int) -> None:
+        length = len(line)
+        size = length if line.isascii() else len(line.encode("utf-8"))
         if self._first is None:
-            self._first = length
-        elif length != self._first:
+            self._first, self._first_bytes = length, size
+            return
+        self._same_bytes = self._same_bytes and size == self._first_bytes
+        if length != self._first:
             self._rows += 1
             self._first_line = self._first_line or line_no
 
     def spread(self) -> LineSpread | None:
         return LineSpread(self._rows, self._first_line) if self._rows else None
+
+    def byte_positions(self, rendered: str) -> RecordFailure | None:
+        """The failure for a file whose lines agree in bytes and differ in characters: written by
+        byte positions. A single line, or ASCII text (bytes are characters), never gets here."""
+        if not (self._rows and self._same_bytes):
+            return None
+        message = (
+            f"{rendered}: every line has the same length in bytes but the lines differ in "
+            f"characters (the first is line {self._first_line}), so the file looks written by byte "
+            "positions. Layout positions count characters. Save the file with positions in "
+            "characters, or in a one-byte encoding converted to UTF-8 by position, or set "
+            "exact_record_width to false."
+        )
+        return RecordFailure(message, line=self._first_line, kind=FixedWidthBytePositionsError)
 
 
 def _parse_line(
@@ -450,6 +485,9 @@ def _records(
             raw_bytes = fh.readline()
             if raw_bytes == b"":
                 if lengths is not None:
+                    if (failure := lengths.byte_positions(rendered)) is not None:
+                        yield failure
+                        return
                     note_spread(table, lengths.spread())
                 return  # EOF
             line_no += 1
@@ -467,7 +505,7 @@ def _records(
             if failure is None and outside is not None:
                 failure = _outside_failure(line, outside, rendered, line_no)
             if failure is None and lengths is not None:
-                lengths.see(len(line), line_no)
+                lengths.see(line, line_no)
             row: dict[str, Any] | None = {}
             if failure is None and cast_values:
                 row, failure = _parse_line(line, spec, path, line_no)

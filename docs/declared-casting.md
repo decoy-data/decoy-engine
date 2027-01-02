@@ -95,7 +95,7 @@ Binary kinds list sentinels as hex strings and match the raw field bytes exactly
 
 ## Fixed-width sources
 
-A fixed-width layout feeding a declared column must read the field as `str` and set `exact_record_width: true`, so an over-length record is a framing error (`fixed_width_record_overlong`) and never a value that bleeds into the next field. A layout that leaves the flag unset still reads legacy `int`/`float` types; it checks that every character outside the declared columns is a space and warns when lines differ in length (`exact_record_width: false` turns both checks off).
+A fixed-width layout feeding a declared column must read the field as `str` and set `exact_record_width: true`, so an over-length record is a framing error (`fixed_width_record_overlong`) and never a value that bleeds into the next field. A layout that leaves the flag unset still reads legacy `int`/`float` types; it checks that every character outside the declared columns is a space and warns when lines differ in length (`exact_record_width: false` turns these checks and the byte-position check off). Layout `start` and `width` count characters of the decoded UTF-8 line.
 
 ## Where it runs
 

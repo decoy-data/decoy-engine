@@ -9,7 +9,7 @@ Keep it minimal -- every field earns its place.
 Design decisions (pin these; do not silently redefine them elsewhere):
 
 - `start` is 0-based. Together with `width` it defines a half-open
-  byte range `[start, start + width)` -- the same convention as Python
+  range of characters `[start, start + width)` of the decoded UTF-8 line -- the same convention as Python
   string slicing (`line[start:start + width]`) and pandas.read_fwf's
   `colspecs`, so there is exactly one way to read the numbers.
 - Record model: newline-delimited. Each line in the file is one
@@ -23,7 +23,7 @@ Design decisions (pin these; do not silently redefine them elsewhere):
   A column whose `start` falls before the previous column's end is
   rejected as malformed -- this single rule catches both overlapping
   ranges and out-of-order columns in one check. Gaps between columns
-  (unused byte ranges) are allowed.
+  (unused character ranges) are allowed.
 
 Known gaps -- documented, not fixed here (S4 scope; flagged for S7):
 
@@ -38,7 +38,7 @@ Known gaps -- documented, not fixed here (S4 scope; flagged for S7):
   detecting a **misaligned** layout: a layout whose columns are too
   narrow, or offset by a constant amount, for the actual data will
   still slice and cast "successfully" -- it will simply read the wrong
-  bytes into each column, with no error. There is no structural way to
+  characters into each column, with no error. There is no structural way to
   detect this from the spec alone (a too-narrow layout looks identical
   to a correct one that happens to have a shorter `record_width`). The
   S7 authoring UI is the intended mitigation: render a parse-preview
@@ -75,8 +75,8 @@ from decoy_engine.errors import ConfigRuleError
 class FixedWidthColumn(BaseModel):
     """One column of a fixed-width record layout.
 
-    `start` + `width` describe the half-open byte range `[start, start
-    + width)` within each record. `pad` is the single fill character
+    `start` + `width` describe the half-open range of characters `[start, start
+    + width)` within each record (a character of the decoded UTF-8 line, not a byte). `pad` is the single fill character
     used to pad the value out to `width` (default space); `align`
     tells the reader which side the pad lives on and therefore which
     side to strip: `"left"` (default) means the value is left-justified
