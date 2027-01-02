@@ -203,7 +203,7 @@ def read_fixed_width(
     Args:
         path: filesystem path (`str` or `os.PathLike[str]`) to the
             newline-delimited fixed-width file. Records end at `\n`; a
-            trailing `\r` is stripped, so CRLF files read the same.
+            `\r\n` ends a record too, and any other `\r` is a character of the line.
         layout: a `FixedWidthLayout` instance, or the equivalent plain
             dict a validated `PipelineConfig` carries at `FileSource.layout`
             (e.g. `PipelineConfig.model_validate(...).model_dump()`'s
@@ -291,13 +291,21 @@ class RecordFailure:
 def _decode_line(raw_bytes: bytes) -> str | None:
     """The line without its terminator, or None when it is not UTF-8.
 
+    Exactly one terminator is removed: `\r\n`, or `\n`. Any other carriage return stays in the
+    line as a character, so `A\r\r\n` is `A\r` (text outside the columns) and a last line that
+    ends in a lone `\r` with no `\n` keeps it.
+
     Its own frame, so the `UnicodeDecodeError` (which holds the raw bytes) is
     gone before the generator yields a failure.
     """
     try:
-        return raw_bytes.decode("utf-8").rstrip("\r\n")
+        text = raw_bytes.decode("utf-8")
     except UnicodeDecodeError:
         return None
+    for end in ("\r\n", "\n"):
+        if text.endswith(end):
+            return text[: -len(end)]
+    return text
 
 
 def _frame_failure(

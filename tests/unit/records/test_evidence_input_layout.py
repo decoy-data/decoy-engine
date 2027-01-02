@@ -113,3 +113,18 @@ def test_a_default_export_keeps_the_exact_width_setting_as_written(setting: obje
         assert "exact_record_width" not in shown
     else:
         assert shown["exact_record_width"] is setting
+
+
+@pytest.mark.parametrize("setting", ["unset", True, False])
+def test_a_default_export_of_an_output_layout_states_the_width_setting(setting: object) -> None:
+    """An output layout describes a file that was written: it always says true or false."""
+    layout: dict[str, Any] = {"columns": [{"name": "id", "start": 0, "width": 8}]}
+    if setting != "unset":
+        layout["exact_record_width"] = setting
+    manifest = _manifest()
+    manifest["output_fingerprints"]["ledger"].update(format="fixed_width", layout=layout)
+    env = make("evidence", manifest, labels={})
+    lines = records.export_lines([raw_of(env)], producer=PRODUCER, exported_at=T0)
+    _header, item = records.read_export(lines)
+    shown = item.record.raw["payload"]["output_fingerprints"]["ledger"]["layout"]
+    assert shown["exact_record_width"] is (False if setting == "unset" else setting)

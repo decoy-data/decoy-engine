@@ -10,7 +10,7 @@ import pytest
 
 from decoy_engine import reasons
 from decoy_engine.config import PipelineConfig
-from tests.acceptance.when_types._job import run
+from tests.acceptance.when_types._job import Sink, run
 
 CODE = str(reasons.warning.FIXED_WIDTH_LINE_LENGTHS_DIFFER)
 GOOD = b"abcd xyz"
@@ -18,7 +18,7 @@ GOOD = b"abcd xyz"
 UNEVEN = (GOOD, GOOD + b"  ", GOOD, GOOD + b" ")
 
 
-def _config(folder: Path, lines: tuple[bytes, ...]) -> dict[str, Any]:
+def _config(folder: Path, lines: tuple[bytes, ...], *, linked: bool = False) -> dict[str, Any]:
     path = folder / "t.dat"
     path.write_bytes(b"\n".join(lines) + b"\n")
     config = {
@@ -48,12 +48,39 @@ def _config(folder: Path, lines: tuple[bytes, ...]) -> dict[str, Any]:
             }
         ],
     }
+    if linked:
+        # Two small CSV tables joined by a key: the one shape the sequential route accepts.
+        for name in ("a_parent", "b_child"):
+            (folder / f"{name}.csv").write_text("x\n1\n")
+            config["sources"][name] = {
+                "type": "file",
+                "format": "csv",
+                "path": str(folder / f"{name}.csv"),
+                "has_header": True,
+            }
+            config["targets"][name] = {
+                "type": "file",
+                "format": "csv",
+                "path": str(folder / f"{name}.out.csv"),
+            }
+            config["tables"].append(
+                {"name": name, "columns": [{"name": "x", "strategy": "passthrough"}]}
+            )
+        config["relationships"] = [
+            {
+                "parent": {"table": "a_parent", "columns": ["x"]},
+                "children": [{"table": "b_child", "columns": ["x"]}],
+                "orphan_policy": "preserve",
+                "namespace": "edge",
+            }
+        ]
     return PipelineConfig.model_validate(config).model_dump()
 
 
-@pytest.mark.parametrize("route", ["default", "full_frame", "chunked"])
+@pytest.mark.parametrize("route", ["default", "full_frame", "chunked", "sequential", "out_of_core"])
 def test_uneven_lines_give_one_warning_with_the_same_numbers(route: str, tmp_path: Path) -> None:
-    result = run(_config(tmp_path, UNEVEN), route)
+    extra = {"sink": Sink()} if route == "out_of_core" else {}
+    result = run(_config(tmp_path, UNEVEN, linked=route == "sequential"), route, **extra)
     found = [w for w in result.warnings if w.code == CODE]
     assert len(found) == 1
     (warning,) = found

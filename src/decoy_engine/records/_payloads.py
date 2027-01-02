@@ -72,7 +72,16 @@ class ExportLayout(_Model):
 
     columns: Annotated[tuple[LayoutColumn, ...], Field(min_length=1)]
     # Unset, true and false are three different settings, so an absent key stays absent.
-    exact_record_width: StrictBool | None = None
+    exact_record_width: StrictBool = False
+
+
+class InputExportLayout(ExportLayout):
+    """The layout of an INPUT of a run. It is the config's own layout, where `exact_record_width`
+    is true, false or unset, and an unset setting stays absent. An output layout describes a file
+    that was written, so it keeps the explicit `false` of `ExportLayout`."""
+
+    # Unset, true and false are three different settings, so an absent key stays absent.
+    exact_record_width: StrictBool | None = None  # type: ignore[assignment]
 
     @model_serializer(mode="wrap")
     def _omit_unset_width(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:

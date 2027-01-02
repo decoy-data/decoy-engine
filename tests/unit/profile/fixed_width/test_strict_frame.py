@@ -151,3 +151,30 @@ def test_a_line_shorter_than_the_first_but_as_long_as_the_layout_counts_too(tmp_
     with spread_scope() as seen:
         FixedWidthFileSource(path, _layout(), table="t").to_frame()
     assert seen == {"t": LineSpread(rows=1, first_line=2)}
+
+
+ONE = {"columns": [{"name": "a", "start": 0, "width": 1}]}
+
+
+def test_crlf_and_an_unterminated_last_line_are_read(tmp_path: Path) -> None:
+    path = tmp_path / "f.dat"
+    path.write_bytes(b"A\r\nB\nC")
+    assert read_fixed_width(path, ONE)["a"].tolist() == ["A", "B", "C"]
+
+
+@pytest.mark.parametrize("exact", [None, True])
+def test_an_extra_carriage_return_is_text_outside_the_columns(tmp_path: Path, exact: bool) -> None:
+    path = tmp_path / "f.dat"
+    path.write_bytes(b"A\r\nB\r\r\n")
+    layout = ONE if exact is None else {**ONE, "exact_record_width": exact}
+    with pytest.raises(FixedWidthParseError) as info:
+        read_fixed_width(path, layout)
+    assert "line 2" in str(info.value)
+
+
+def test_a_last_line_that_ends_in_a_lone_carriage_return_keeps_it(tmp_path: Path) -> None:
+    path = tmp_path / "f.dat"
+    path.write_bytes(b"A\nB\r")
+    with pytest.raises(FixedWidthParseError):
+        read_fixed_width(path, ONE)
+    assert read_fixed_width(path, {**ONE, "exact_record_width": False})["a"].tolist() == ["A", "B"]

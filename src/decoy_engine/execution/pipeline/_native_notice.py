@@ -26,7 +26,7 @@ from decoy_engine.execution.native._companion_status import (
     native_kernel_availability,
 )
 from decoy_engine.generation.pool import QualityWarning
-from decoy_engine.profile._types import recorded_spreads
+from decoy_engine.profile import recorded_spreads
 
 _LOG = logging.getLogger(__name__)
 
@@ -151,12 +151,6 @@ def with_memory_notice(result: Any) -> Any:
     return dataclasses.replace(result, warnings=(*result.warnings, notice))
 
 
-_LINE_LENGTHS = (
-    "Lines of this fixed-width source differ in length from its first line. A value may have "
-    "shifted into the next column."
-)
-
-
 def with_line_length_notice(result: Any) -> Any:
     """`result` with one warning for each fixed-width table whose lines differ in length.
 
@@ -169,7 +163,7 @@ def with_line_length_notice(result: Any) -> Any:
                 "table": table,
                 "rows": spread.rows,
                 "first_line": spread.first_line,
-                "message": _LINE_LENGTHS,
+                "message": reasons.warning.FIXED_WIDTH_LINE_LENGTHS_DIFFER.spec.summary,
             },
         )
         for table, spread in recorded_spreads().items()

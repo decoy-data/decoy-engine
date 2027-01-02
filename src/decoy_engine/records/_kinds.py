@@ -16,13 +16,19 @@ from decoy_engine.profiling import SCAN_SET_SCHEMA, ScanSetCore, ScanSetCoreRead
 from decoy_engine.profiling._scan_core import without_unproven_keys
 from decoy_engine.records._export_rules import pointer_rule
 from decoy_engine.records._historical import RunResultExport
-from decoy_engine.records._payloads import EvidencePayload, ExportLayout, SampleRunPayload
+from decoy_engine.records._payloads import (
+    EvidencePayload,
+    ExportLayout,
+    InputExportLayout,
+    SampleRunPayload,
+)
 from decoy_engine.records._read_model import read_model_of
 from decoy_engine.records._registry import KindSpec, register_kind
 from decoy_engine.run_result import RUN_RESULT_SCHEMA, RunResult, RunResultRead
 
 _DESCRIPTOR: TypeAdapter[Any] = TypeAdapter(SourceDescriptor)
 _LAYOUT: TypeAdapter[Any] = TypeAdapter(ExportLayout)
+_INPUT_LAYOUT: TypeAdapter[Any] = TypeAdapter(InputExportLayout)
 
 
 _EVIDENCE_PATHS = (
@@ -80,14 +86,14 @@ def _evidence_scrub(payload: dict[str, Any]) -> bool:
         {**w, "detail": {}} for w in payload.get("warnings", []) if isinstance(w, dict)
     ]
     files = [
-        *payload.get("input_fingerprints", {}).values(),
-        *payload.get("output_fingerprints", {}).values(),
+        *((entry, _INPUT_LAYOUT) for entry in payload.get("input_fingerprints", {}).values()),
+        *((entry, _LAYOUT) for entry in payload.get("output_fingerprints", {}).values()),
     ]
-    for entry in files:
+    for entry, adapter in files:
         layout = entry.get("layout")
         if layout is None:
             continue
-        projected = _strict_dump(_LAYOUT, layout)
+        projected = _strict_dump(adapter, layout)
         if projected is None:
             return False
         entry["layout"] = projected

@@ -63,6 +63,8 @@ from decoy_engine.profile._types import (
     Relationship,
     TableProfile,
     column_key_fields,
+    recorded_spreads,
+    spread_scope,
 )
 from decoy_engine.profile._walk import observed_shape
 
@@ -99,7 +101,9 @@ __all__ = [
     "profile_to_json",
     "read_csv_bytes",
     "read_csv_source",
+    "recorded_spreads",
     "resolve_csv_dialect",
     "source_columns",
     "source_schema",
+    "spread_scope",
 ]

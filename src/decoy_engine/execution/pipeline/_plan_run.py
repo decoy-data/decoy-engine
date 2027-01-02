@@ -41,8 +41,7 @@ from decoy_engine.execution.pipeline._run_tuning import RunTuning, tuning_keywor
 from decoy_engine.execution.pipeline._stream import admit_stream_request, with_stream_tables
 from decoy_engine.execution.pipeline._subset_stage import resolve_subset
 from decoy_engine.fileaccess import FileAccess, entry_point
-from decoy_engine.profile import LazySource
-from decoy_engine.profile._types import spread_scope
+from decoy_engine.profile import LazySource, spread_scope
 from decoy_engine.progress import ProgressSink, use_progress
 from decoy_engine.secret_providers import AdmissionScope
 
