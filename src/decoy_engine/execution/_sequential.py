@@ -557,7 +557,6 @@ def run_sequential(
                     counts_by_trigger,
                 )
 
-                # The post-scan judges this table now, with the table it masked; no source is kept.
                 if (gate := active_gate()) is not None:
                     gate.judge_collected(table, src, out, kept, removed_rows)
                 del src
