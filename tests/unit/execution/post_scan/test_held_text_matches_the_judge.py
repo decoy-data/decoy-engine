@@ -15,11 +15,12 @@ from tests.unit.execution.post_scan.test_gate_source_spelling import ROUTES, _ru
 CASES = [(r, s) for r in ROUTES for s in (True, False) if not (r == "chunked" and not s)]
 
 
+@pytest.mark.parametrize("fidelity", [False, True], ids=["plain", "fidelity"])
 @pytest.mark.parametrize(
     "route, sink", CASES, ids=[f"{r}-{'sink' if s else 'collected'}" for r, s in CASES]
 )
 def test_a_finished_run_holds_no_source_spelling(
-    route: str, sink: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    route: str, sink: bool, fidelity: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     held: list[bool] = []
     real = DeclaredCastRun.finish
@@ -30,6 +31,6 @@ def test_a_finished_run_holds_no_source_spelling(
 
     monkeypatch.setattr(DeclaredCastRun, "finish", finish)
 
-    _run(tmp_path, route, sink=sink)
+    _run(tmp_path, route, sink=sink, **({"fidelity_report": True} if fidelity else {}))
 
     assert held == [False]
