@@ -1,54 +1,33 @@
 """Fixed-width file reader: turns a newline-delimited fixed-width file
-into a pandas DataFrame per a `FixedWidthLayout` column-spec (S4,
-engine-finish-open-ended program).
+into a pandas DataFrame per a `FixedWidthLayout` column-spec.
 
-Record model (frozen by `FixedWidthLayout`, see `config._fixed_width`):
-each line in the file is one record. Every column is sliced from that
-line by its `[start, start + width)` half-open character range (0-based
-`start`), the declared pad character is stripped from the side implied
-by `align`, and the stripped string is cast to the column's declared
-type.
+Record model (frozen by `FixedWidthLayout`, see `config._fixed_width`): each line is one record.
+Every column is sliced from the decoded line by its `[start, start + width)` half-open character
+range (0-based `start`), the declared pad character is stripped from the side implied by `align`,
+and the stripped string is cast to the column's declared type. Hand-rolled on purpose, not
+`pandas.read_fwf`: that reader assumes whitespace padding and infers dtypes and NaNs, which breaks
+an arbitrary `pad` character and the fail-closed cast contract (no silent coercion on a bad value).
 
-Deliberately hand-rolled rather than `pandas.read_fwf`: pandas' fixed-
-width reader assumes whitespace-only field padding and does its own
-implicit dtype/NaN inference, neither of which honors an arbitrary
-`pad` character or this module's fail-closed cast contract (no silent
-coercion to NaN/default on a bad value). Direct `(start, width)`
-slicing is the plain, established convention for fixed-width records
-(the same one `pandas.read_fwf`'s `colspecs` uses internally) with full
-control over padding and casting.
+Frame checks, by `exact_record_width`: unless it is false, every character in a gap or after the
+last column must be a space, and a file whose lines all have one length in bytes but differ in
+characters was written by byte positions and is refused. Unset, lines of another length than the
+first are counted for one run warning (`profile._types.note_spread`). `true` adds the exact length.
 
-Outside the columns: unless `exact_record_width` is false, every character in a gap or after the
-last column must be a space (refused otherwise), and unless it is set, lines of another length
-than the first are counted for one run warning (`profile._types.note_spread`). `true` adds the exact
-length.
+Fail-closed, no silent truncation or coercion: a line shorter than the layout's required width
+raises before any column is sliced from it; a value that fails its declared cast raises naming
+the column, never substituting a default. No error embeds the offending value or chains it in
+via `__cause__` or `__context__` (a chained cause leaks through tracebacks and `exc_info=True`).
+Bad data never raises inside the code that holds it: `_cast_value` and `iter_fixed_width_records`
+return a failure message (position, column name, value length, caster type name) and
+`read_fixed_width` raises only after they have returned, from a frame that holds no line, value or
+record, and not inside an `except` block (which would attach `__context__` even with `from None`).
+A failure that is not about the data (a disk error, running out of memory) may surface from a
+frame holding records; see docs/security/error-reporting-and-data-exposure.md.
 
-Fail-closed, no silent truncation or coercion: a line shorter than the
-layout's required width raises before any column is sliced from it; a
-value that fails its declared type-cast raises naming the column, never
-substituting a default. Neither error embeds the offending cell value,
-and neither chains it in via `__cause__` or `__context__` (see
-`errors.FixedWidthParseError` and `_cast_value` below) -- source files
-may carry PII, and a chained cause OR context leaks through
-tracebacks/`logging.exception`/`exc_info=True` even when the message
-itself is clean. Bad data never raises inside the code that holds it:
-`_cast_value` and `iter_fixed_width_records` return a failure message (position,
-column name, value length, caster type name) instead of raising, and
-`read_fixed_width` raises only after they have returned, from a frame
-that holds no line, value or record. This covers errors about the data;
-a failure that is not (a disk error mid-read, running out of memory) may
-surface from a frame holding records, as in any data-processing code --
-see docs/security/error-reporting-and-data-exposure.md. An exception raised while another is
-being handled gets it attached as `__context__` even with `from None`,
-which is why no raise happens inside an `except` block here.
-
-Zero-padded numerics: an `int`/`float` column whose pad character
-strips the value down to `""` is retried against the RAW (unstripped)
-slice before erroring, so a genuine zero-padded numeric (pad="0",
-align="right", raw "0000") parses to `0` rather than failing. An
-honestly-blank numeric field (raw is pure whitespace/pad with no
-digits, e.g. "   ") still fails the cast and raises -- whitespace is
-never silently coerced to a default.
+Zero-padded numerics: an `int`/`float` column whose pad character strips the value down to `""`
+is retried against the RAW slice before erroring, so a genuine zero-padded numeric (pad="0",
+align="right", raw "0000") parses to `0`. An honestly blank numeric field (raw "   ") still
+fails the cast: whitespace is never coerced to a default.
 """
 
 from __future__ import annotations
@@ -460,9 +439,7 @@ def iter_fixed_width_records(
     each record is an empty dict. `table` names the config table: a pass that reaches the end of
     the file hands `note_spread` the count of lines of another length than the first.
     """
-    # Binary, one physical line per read: a text-mode reader decodes ahead in
-    # ~8 KB chunks, so a capped read could fail on bytes past the cap and a
-    # decode error could not name its real line.
+    # Binary, one line per read: text mode decodes ahead, so a capped read could fail past its cap.
     fh = handle.open_binary(open)
     records = _records(fh, handle.display, spec, cast_values, table)
     next(records)  # prime: an unstarted generator would skip its `finally` on close()
@@ -475,8 +452,7 @@ def _records(
 ) -> Generator[dict[str, Any] | RecordFailure | None, None, None]:
     rendered = _render_path(path)
     line_no = 0
-    # `exact_record_width` unset: a character outside the columns must be a space, and lines of
-    # another length are counted. True adds the exact length in `_frame_failure`; False skips both.
+    # `true` adds the exact length in `_frame_failure`; `false` skips both checks below.
     outside = _outside_ranges(spec) if spec.exact_record_width is not False else None
     lengths = _Lengths() if spec.exact_record_width is None else None
     try:
